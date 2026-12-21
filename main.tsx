@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Radio,
@@ -15,6 +15,7 @@ import {
   Activity,
 } from "lucide-react";
 import { useMatch, api } from "./live";
+import type { ConversationTurn } from "./ai";
 import {
   score,
   teams,
@@ -58,11 +59,17 @@ function App() {
   const [signup, toggle] = useState(false),
     [busy, wait] = useState(false),
     [error, warn] = useState(""),
-    [answer, say] = useState(""),
+    [conversation, setConversation] = useState<ConversationTurn[]>([]),
+    [asking, setAsking] = useState(false),
     [question, setQ] = useState(""),
     [pick, mark] = useState(""),
     [text, write] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const conversationLog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const log = conversationLog.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [conversation, tab]);
   function go(i: number) {
     select(i);
     warn("");
@@ -137,9 +144,27 @@ function App() {
       {tab === 1 && notice}
     </section>
   );
-  function ask(q: string) {
+  async function ask(q: string) {
+    q = q.trim();
+    if (!q || busy || asking) return;
+    if (!session) {
+      setQ(q);
+      dialog.current?.showModal();
+      return;
+    }
     setQ(q);
-    act("ask", { question: q }, (r) => say(r.answer));
+    setAsking(true);
+    await act(
+      "ask",
+      { question: q, conversation: conversation.slice(-4) },
+      (r) => {
+        setConversation((previous) =>
+          [...previous, { question: q, answer: r.answer }].slice(-12),
+        );
+        setQ("");
+      },
+    );
+    setAsking(false);
   }
   const voice =
     (window as any).SpeechRecognition ||
@@ -149,7 +174,7 @@ function App() {
       <h2>
         <Sparkles /> Ask the match
       </h2>
-      <p>Answers from this innings, ball by ball.</p>
+      <p>Chat with Gemini about the live match.</p>
       <div className="chips">
         {[
           "Who is the top scorer?",
@@ -162,6 +187,21 @@ function App() {
           </button>
         ))}
       </div>
+      {conversation.length > 0 && (
+        <div
+          ref={conversationLog}
+          className="ask-conversation"
+          aria-label="Conversation"
+          role="log"
+        >
+          {conversation.map((turn, i) => (
+            <div key={i} className="ask-turn">
+              <p className="ask-question">{turn.question}</p>
+              <blockquote>{turn.answer}</blockquote>
+            </div>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -171,6 +211,7 @@ function App() {
         <input
           aria-label="Question"
           required
+          disabled={asking}
           value={question}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Ask a question…"
@@ -196,8 +237,8 @@ function App() {
           <ArrowRight />
         </button>
       </form>
-      {answer && <blockquote role="status">{answer}</blockquote>}
-      {tab === 3 && notice}
+      {asking && <p role="status">Gemini is thinking…</p>}
+      {notice}
     </section>
   );
   const ranks = (
@@ -228,11 +269,14 @@ function App() {
           </div>
           <button
             className="login"
+            disabled={asking}
             onClick={() => {
               warn("");
               if (session) {
                 localStorage.removeItem("session");
                 login(null);
+                setConversation([]);
+                setQ("");
               } else dialog.current?.showModal();
             }}
           >

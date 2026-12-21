@@ -20,7 +20,7 @@ test("five per sliding ten seconds", () => {
   expect(allow(times, 10000)).toBe(true);
   expect(abusive("you idiot")).toBe(true);
 });
-test("unsupported questions never produce a stat", async () => {
+test("offline fallback refuses unsupported match statistics", async () => {
   for (const q of [
     "what did Kohli score?",
     "who will win?",
@@ -30,6 +30,36 @@ test("unsupported questions never produce a stat", async () => {
   ])
     expect(await ask(q, balls)).toBe(refusal);
   expect(await ask("Who is the top scorer?", balls)).toContain("leads with");
+});
+test("Gemini answers greetings and receives fresh match facts and previous turns", async () => {
+  const conversation = [
+    { question: "Who is batting?", answer: "Kavi Rao is batting." },
+  ];
+  const reply = "Hey! Let's talk cricket. What would you like to know?";
+  const fetcher = vi.fn(async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    expect(body.model).toBe("gemini-helium");
+    const input = JSON.parse(body.messages[1].content);
+    expect(input.question).toBe("wassup");
+    expect(input.conversation).toEqual(conversation);
+    expect(input.match.asOfSequence).toBe(8);
+    expect(input.match.currentInnings).toBe(1);
+    expect(input.match.innings[0].deliveries).toHaveLength(8);
+    expect(input.match.innings[0].runs).toBe(
+      balls.reduce((sum, d) => sum + d.runs + d.extras, 0),
+    );
+    return Response.json({ choices: [{ message: { content: reply } }] });
+  });
+  vi.stubEnv("GEMINI_API_KEY", "test-key");
+  vi.stubEnv("GEMINI_MODEL", "gemini-helium");
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    expect(await ask("wassup", balls, conversation)).toBe(reply);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 });
 test("AI commentary is rejected when it adds facts", () => {
   for (const b of balls) expect(typeof line(b)).toBe("string");

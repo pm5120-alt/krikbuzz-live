@@ -72,14 +72,14 @@ assert.ok(
 );
 assert.ok(!events.some((e) => e.type === "chat" && e.text === "you idiot"));
 ws.close();
-assert.match(
-  (await api(path + "ask", { question: "Who is the top scorer?" })).answer,
-  /leads with/,
-);
-assert.match(
-  (await api(path + "ask", { question: "Who will win?" })).answer,
-  /only answer/,
-);
+const question = "Who is the top scorer?";
+const answer = (await api(path + "ask", { question })).answer;
+assert.ok(typeof answer === "string" && answer.trim());
+const followUp = await api(path + "ask", {
+  question: "How many balls has that player faced?",
+  conversation: [{ question, answer }],
+});
+assert.ok(typeof followUp.answer === "string" && followUp.answer.trim());
 if (
   [
     "http://127.0.0.1:3000",

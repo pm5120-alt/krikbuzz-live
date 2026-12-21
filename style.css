@@ -419,6 +419,26 @@ blockquote {
   padding-left: 12px;
   line-height: 1.5;
 }
+.ask-conversation {
+  max-height: 340px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.ask-turn {
+  margin: 12px 0;
+}
+.ask-question {
+  margin-left: auto;
+  width: fit-content;
+  max-width: 90%;
+  padding: 8px 12px;
+  background: #edf4f0;
+  border-radius: 12px;
+  color: var(--green);
+}
+.ask-turn blockquote {
+  white-space: pre-wrap;
+}
 dialog {
   width: min(92%, 375px);
   padding: 26px;

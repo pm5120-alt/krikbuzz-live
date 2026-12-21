@@ -25,7 +25,7 @@ const key = env.JWT_SECRET || randomBytes(32).toString("hex");
 const app = express();
 const server = createServer(app);
 app.disable("x-powered-by");
-app.use(express.json({ limit: "8kb" }));
+app.use(express.json({ limit: "24kb" }));
 app.use("/api", (_, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
@@ -182,9 +182,28 @@ api.post("/chat", async (req, res) => {
   publish(msg);
   res.json(msg);
 });
+const askLimits = new Map<number, number[]>();
 api.post("/ask", async (req, res) => {
-  const question = z.string().trim().min(1).max(200).parse(req.body.question);
-  res.json({ answer: await ask(question, history) });
+  const { question, conversation } = z
+    .object({
+      question: z.string().trim().min(1).max(200),
+      conversation: z
+        .array(
+          z.object({
+            question: z.string().trim().min(1).max(200),
+            answer: z.string().trim().min(1).max(600),
+          }),
+        )
+        .max(4)
+        .default([]),
+    })
+    .parse(req.body);
+  const id = res.locals.user.id;
+  const times = askLimits.get(id) ?? [];
+  askLimits.set(id, times);
+  if (!allow(times, Date.now()))
+    throw new Problem(429, "Slow down. Five questions per ten seconds.");
+  res.json({ answer: await ask(question, history, conversation) });
 });
 app.use(express.static("dist"));
 app.use((_, res) =>
