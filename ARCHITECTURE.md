@@ -27,6 +27,7 @@ flowchart TD
 | predictions | user_id, match_id, cycle, innings, over | bucket and nullable points. Null means pending. |
 | chat_messages | id | match, author, body and time |
 | ai_lines | script position | accepted commentary for repeated demo deliveries |
+| recap_choices | exact highlight options | Validated model selections shared by identical demo innings |
 | recaps | final ball seq | innings totals and three highlights |
 | wicket_keys, wicket_subscriptions | singleton, endpoint | private signing material and browser subscriptions. Restrict database access and backups. |
 

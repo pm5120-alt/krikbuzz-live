@@ -1,46 +1,62 @@
-const cacheName = "krik-shell-v1";
+const cacheName = "krik-shell-v2";
+async function refreshShell(cache) {
+  const page = await fetch("/", { cache: "no-store" });
+  if (!page.ok) return;
+  const html = await page.clone().text();
+  const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(
+    (m) => m[1],
+  );
+  if (
+    !assets.some((path) => path.endsWith(".js")) ||
+    !html.includes('id="root"')
+  )
+    return;
+  const required = [...assets, "/manifest.webmanifest", "/ball.svg"];
+  const missing = [];
+  for (const path of required)
+    if (!(await cache.match(path))) missing.push(path);
+  await cache.addAll(missing);
+  await cache.put("/", page);
+}
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
       const cache = await caches.open(cacheName);
-      const page = await fetch("/", { cache: "reload" });
-      const html = await page.clone().text();
-      const assets = [
-        ...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g),
-      ].map((m) => m[1]);
-      await cache.addAll([...assets, "/manifest.webmanifest", "/ball.svg"]);
-      await cache.put("/", page);
+      await refreshShell(cache);
+      if (!(await cache.match("/"))) throw Error("App shell unavailable");
       await self.skipWaiting();
     })(),
   ),
 );
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (event) =>
+  event.waitUntil(
+    (async () => {
+      await self.clients.claim();
+      await caches.delete("krik-shell-v1");
+    })(),
+  ),
+);
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (
-    url.origin !== location.origin ||
-    event.request.method !== "GET" ||
-    url.pathname.startsWith("/api/")
-  )
-    return;
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(cacheName);
-      try {
-        const response = await fetch(event.request);
-        if (
-          response.ok &&
-          (url.pathname === "/" || url.pathname.startsWith("/assets/"))
-        )
-          await cache.put(event.request, response.clone());
-        return response;
-      } catch {
-        return (await cache.match(event.request)) || Response.error();
-      }
-    })(),
-  );
+  if (url.origin !== location.origin || event.request.method !== "GET") return;
+  if (url.pathname === "/") {
+    const cache = caches.open(cacheName);
+    const cached = cache.then((c) => c.match("/"));
+    event.respondWith(cached.then((page) => page ?? fetch(event.request)));
+    event.waitUntil(cache.then(refreshShell).catch(() => {}));
+  } else if (
+    url.pathname.startsWith("/assets/") ||
+    ["/manifest.webmanifest", "/ball.svg"].includes(url.pathname)
+  ) {
+    event.respondWith(
+      caches
+        .open(cacheName)
+        .then(
+          async (c) => (await c.match(event.request)) ?? fetch(event.request),
+        ),
+    );
+  }
 });
-
 self.addEventListener("push", (event) => {
   const { body, seq } = event.data.json();
   event.waitUntil(

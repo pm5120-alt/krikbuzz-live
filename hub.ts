@@ -245,12 +245,20 @@ async function recap(balls: Ball[]) {
   }
   await save();
   if (!enabled) return;
-  const result = await model(
-    "Curate the three most interesting distinct highlights for this cricket innings. Return only a JSON array of three zero-based option indices.",
-    { options },
-    8000,
-    true,
+  // Only reuse a successful selection for the exact same verified options.
+  const cacheKey = JSON.stringify(options);
+  const cached = await query(
+    "select choices from recap_choices where options=$1",
+    [cacheKey],
   );
+  const result =
+    cached[0]?.choices ??
+    (await model(
+      "Curate the three most interesting distinct highlights for this cricket innings. Return only a JSON array of three zero-based option indices.",
+      { options },
+      8000,
+      true,
+    ));
   let chosen;
   try {
     chosen = JSON.parse(result);
@@ -263,15 +271,32 @@ async function recap(balls: Ball[]) {
     new Set(chosen).size === 3 &&
     chosen.every((i) => Number.isInteger(i) && options[i])
   ) {
+    if (!cached.length)
+      await query(
+        "insert into recap_choices values($1,$2) on conflict do nothing",
+        [cacheKey, JSON.stringify(chosen)],
+      );
     body.highlights = chosen.map((i) => options[i]);
     await save();
   }
 }
+let nextWarm = 0;
+let emptyBatches = 0;
 export async function warm() {
-  if (!enabled || !leader || warming) return;
+  if (
+    !enabled ||
+    !leader ||
+    warming ||
+    Date.now() < nextWarm ||
+    lines.size === plan.length
+  )
+    return;
   warming = true;
   try {
+    const before = lines.size;
     await warmCommentary();
+    emptyBatches = lines.size > before ? 0 : Math.min(6, emptyBatches + 1);
+    nextWarm = Date.now() + Math.min(1800000, 30000 * (2 ** emptyBatches - 1));
   } finally {
     warming = false;
   }

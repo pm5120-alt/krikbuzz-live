@@ -3,12 +3,48 @@ const env = process.env;
 export const enabled = !!(
   env.GROQ_API_KEY?.trim() || env.GEMINI_API_KEY?.trim()
 );
-const retryAfter = new Map<string, number>();
+const cooldowns = new Map<string, { until: number; delay: number }>();
+const active = new Map<string, number>();
+const pending = new Map<string, Promise<string>>();
+const moderation = new Map<string, { blocked: boolean; expires: number }>();
+export function quotaDelay(
+  header: string | null,
+  previous = 0,
+  now = Date.now(),
+) {
+  const seconds = header?.trim();
+  const wait =
+    seconds && /^\d+$/.test(seconds)
+      ? Number(seconds) * 1000
+      : Date.parse(header ?? "") - now;
+  return Math.max(
+    Number.isFinite(wait) ? wait : 0,
+    Math.min(3600000, Math.max(60000, previous * 2)),
+  );
+}
+
 export async function model(
   system: string,
   input: unknown,
   ms = 5000,
   geminiFallback = false,
+) {
+  const id = JSON.stringify([system, input, ms, geminiFallback]);
+  const existing = pending.get(id);
+  if (existing) return existing;
+  const task = requestModel(system, input, ms, geminiFallback);
+  pending.set(id, task);
+  try {
+    return await task;
+  } finally {
+    pending.delete(id);
+  }
+}
+async function requestModel(
+  system: string,
+  input: unknown,
+  ms: number,
+  geminiFallback: boolean,
 ) {
   const gemini = env.GEMINI_API_KEY?.trim();
   const geminiUrl =
@@ -27,7 +63,11 @@ export async function model(
     env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
   ]);
   for (const [key, url, model] of providers) {
-    if (!key || (retryAfter.get(model) ?? 0) > Date.now()) continue;
+    const cooldown = cooldowns.get(model);
+    const count = active.get(model) ?? 0;
+    if (!key || (cooldown && cooldown.until > Date.now()) || count >= 4)
+      continue;
+    active.set(model, count + 1);
     try {
       const res = await fetch(url!, {
         method: "POST",
@@ -53,14 +93,26 @@ export async function model(
         }),
       });
       if (res.ok) {
+        if (cooldowns.get(model) === cooldown) cooldowns.delete(model);
         const content = (await res.json()).choices?.[0]?.message?.content;
         if (typeof content === "string" && content.trim())
           return content.trim();
       }
-      if (res.status === 429) retryAfter.set(model, Date.now() + 60000);
+      if (res.status === 429) {
+        const delay = quotaDelay(
+          res.headers.get("retry-after"),
+          cooldown?.delay,
+        );
+        const until = Date.now() + delay;
+        if (until > (cooldowns.get(model)?.until ?? 0))
+          cooldowns.set(model, { until, delay });
+      }
+      if (!res.bodyUsed) await res.body?.cancel();
       console.warn("AI call failed:", model, res.status);
     } catch (error) {
       console.warn("AI call failed:", model, (error as Error).name);
+    } finally {
+      active.set(model, (active.get(model) ?? 1) - 1);
     }
   }
   return "";
@@ -77,17 +129,22 @@ export function abusive(text: string) {
 }
 
 export async function blocked(text: string) {
-  return (
-    abusive(text) ||
-    /^block/i.test(
-      await model(
-        "Classify cricket chat. Reply BLOCK for insults, abuse, hate, threats or spam, otherwise OK.",
-        { text },
-        2500,
-        true,
-      ),
-    )
+  if (abusive(text)) return true;
+  const previous = moderation.get(text);
+  if (previous && previous.expires > Date.now()) return previous.blocked;
+  const decision = await model(
+    "Classify cricket chat. Reply BLOCK for insults, abuse, hate, threats or spam, otherwise OK.",
+    { text },
+    2500,
+    true,
   );
+  const deny = /^block/i.test(decision);
+  if (deny || /^ok$/i.test(decision)) {
+    if (moderation.size >= 256)
+      moderation.delete(moderation.keys().next().value!);
+    moderation.set(text, { blocked: deny, expires: Date.now() + 60000 });
+  }
+  return deny;
 }
 
 export function allow(times: number[], now: number) {

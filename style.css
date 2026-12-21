@@ -619,3 +619,15 @@ dialog input {
 html {
   scroll-padding-top: min(370px, 48vh);
 }
+
+.connection-note {
+  padding: 10px 12px;
+  color: #623a00;
+  background: #fff1d9;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.ask button[aria-pressed="true"] {
+  background: #d8f4e5;
+  color: var(--green);
+}

@@ -64,6 +64,14 @@ function App() {
     [question, setQ] = useState(""),
     [pick, mark] = useState(""),
     [text, write] = useState("");
+  const [listening, setListening] = useState(false);
+  const recognition = useRef<{ abort: () => void } | null>(null);
+  useEffect(
+    () => () => {
+      recognition.current?.abort();
+    },
+    [tab, session],
+  );
   const [alerts, setAlerts] = useState(false);
   const [alertBusy, setAlertBusy] = useState(false);
   const pushSupported =
@@ -89,7 +97,15 @@ function App() {
         throw Error(
           "Enable notifications in your browser to receive wicket alerts.",
         );
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(Error("Alerts are still starting. Please retry.")),
+            10000,
+          ),
+        ),
+      ]);
       const old = await reg.pushManager.getSubscription();
       if (old && alerts) {
         await api("push", { ...old.toJSON(), remove: true });
@@ -101,7 +117,10 @@ function App() {
           old ??
           (await reg.pushManager.subscribe({
             userVisibleOnly: true,
-            applicationServerKey: key,
+            applicationServerKey: Uint8Array.from(
+              atob(key.replace(/-/g, "+").replace(/_/g, "/")),
+              (c) => c.charCodeAt(0),
+            ),
           }));
         try {
           await api("push", sub.toJSON());
@@ -150,7 +169,9 @@ function App() {
     return (
       <main role="status">
         <h1>Krikbuzz Live</h1>
-        {status} · Waiting for the match…
+        {status === "Offline"
+          ? "Offline. Connect to load your first scorecard."
+          : "Starting the match centre. The first connection can take about a minute. Retrying automatically…"}
       </main>
     );
   const ds = balls.filter((d) => d.innings === b.innings),
@@ -225,6 +246,81 @@ function App() {
   const voice =
     (window as any).SpeechRecognition ||
     (window as any).webkitSpeechRecognition;
+  async function dictate() {
+    if (recognition.current) {
+      recognition.current.abort();
+      return;
+    }
+    warn("");
+    let stream: MediaStream | undefined;
+    function release() {
+      stream?.getTracks().forEach((track) => track.stop());
+    }
+    try {
+      const mic = new voice();
+      const control = {
+        abort: () => {
+          finish();
+          mic.abort();
+        },
+      };
+      recognition.current = control;
+      mic.lang = "en-IN";
+      mic.interimResults = false;
+      mic.continuous = false;
+      function finish() {
+        release();
+        if (recognition.current === control) {
+          recognition.current = null;
+          setListening(false);
+        }
+      }
+      mic.onresult = (event: any) => {
+        if (recognition.current !== control) return;
+        const words =
+          event.results[event.resultIndex ?? 0]?.[0]?.transcript?.trim();
+        if (words) setQ(words.slice(0, 200));
+        else warn("No speech detected. Try again.");
+        finish();
+      };
+      mic.onerror = (event: any) => {
+        finish();
+        if (event.error === "aborted") return;
+        warn(
+          event.error === "not-allowed"
+            ? "Allow microphone access to dictate, or type your question."
+            : event.error === "no-speech"
+              ? "No speech detected. Try again."
+              : "Speech recognition unavailable. Type your question.",
+        );
+      };
+      mic.onend = finish;
+      setListening(true);
+      if (navigator.mediaDevices?.getUserMedia) {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+        if (recognition.current !== control) {
+          release();
+          return;
+        }
+        mic.start(stream.getAudioTracks()[0]);
+      } else mic.start();
+    } catch (error) {
+      release();
+      recognition.current = null;
+      setListening(false);
+      warn(
+        error instanceof DOMException && error.name === "NotAllowedError"
+          ? "Allow microphone access to dictate, or type your question."
+          : "Speech recognition unavailable. Type your question.",
+      );
+    }
+  }
   const askPanel = (
     <section className="card ask">
       <h2>
@@ -277,23 +373,20 @@ function App() {
           <button
             type="button"
             disabled={asking}
-            aria-label="Dictate question"
-            onClick={() => {
-              const mic = new voice();
-              mic.lang = "en-IN";
-              mic.onresult = (e: any) => setQ(e.results[0][0].transcript);
-              mic.onerror = () =>
-                warn("Voice unavailable. Type your question.");
-              mic.start();
-            }}
+            aria-label={listening ? "Stop dictation" : "Dictate question"}
+            aria-pressed={listening}
+            onClick={dictate}
           >
             <Mic />
           </button>
         )}
-        <button className="send" aria-label="Ask" disabled={busy}>
+        <button className="send" aria-label="Ask" disabled={busy || listening}>
           <ArrowRight />
         </button>
       </form>
+      {listening && (
+        <p role="status">Listening… Tap the microphone to cancel.</p>
+      )}
       {asking && <p role="status">Gemini is thinking…</p>}
       {notice}
     </section>
@@ -347,6 +440,13 @@ function App() {
           <h1>Match centre</h1>
           <span>Demo match · T20</span>
         </div>
+        {status !== "Live" && (
+          <p role="status" className="connection-note">
+            {status === "Offline"
+              ? "Offline · Last saved scorecard"
+              : "Showing the last saved score while we reconnect…"}
+          </p>
+        )}
         <div className="stick">
           <section className="hero">
             <Stadium />

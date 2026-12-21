@@ -60,10 +60,20 @@ npm run loadtest
 - **Browser features** — the service worker caches the app shell and local storage retains the latest scorecard. Speech recognition uses the browser's English (India) dictation. Opt-in Web Push uses browser subscriptions and server-generated VAPID keys. Permission and platform support affect delivery.
 - **Development** — Claude supplied a commentary patch. Codex helped integrate it, implement conversation and fallback handling, test replay, and prepare documentation. The project uses generated code. Review the implementation and test evidence before the walkthrough.
 - **Runtime** — Gemini writes short lines from delivery fields in advance. The server rejects unsupported claims using delivery checks, caches accepted lines, and shows a factual template while a line is unavailable. Gemini selects three highlights from computed options and maps free-form stat questions to server-owned fact keys. Common questions have direct answers. Casual greetings can use short conversational text. The last four exchanges are sent for context.
-- **Failure modes** — AI can choose the wrong fact or misclassify chat. A local abuse filter runs first and remains active during outages. With no model keys, templates, basic statistics, local moderation and default highlights remain available. The demo uses one Render instance. Optional Redis replication and real device notification delivery require independent validation.
+- **Failure modes** — AI can choose the wrong fact or misclassify chat. A local abuse filter runs first and remains active during outages. With no model keys, templates, basic statistics, local moderation and default highlights remain available. The demo uses one Render instance. The [two-server integration check](https://github.com/pm5120-alt/krikbuzz-live/actions/runs/50788444407) exercises Redis fan-out in CI. Real device notification delivery depends on browser permissions.
 - **Hosting** — the free service can sleep while idle. Allow for startup on the first visit. Scores come from a seeded simulation and repeat each cycle. The app uses no external sports feed.
 
 
 ## Measured delivery
 
 On 21 December 2026, the [production benchmark](https://github.com/pm5120-alt/krikbuzz-live/actions/runs/50787300647) recorded 380 live samples for 50 connected clients. Median delay was 125 ms, p95 was 131 ms and maximum was 382 ms. Ten reconnecting clients received 20 replayed deliveries in order. There were zero connection retries in that run. Earlier attempts from a different network had TLS and connection timeouts. These measurements describe specific runs.
+
+
+## Mobile and recovery checks
+
+Run `node --import tsx tests/mobile.ts` with Chrome installed and a running app. It uses a temporary Pixel 7 Chrome profile. It tests transcript handling, denied permission, service worker push events, offline scorecard loading and recovery after two simulated HTTP 503 responses.
+
+- Set `TEST_SPEECH_WAV` to a WAV file saying “Who is the top scorer?” for native recognition with synthetic microphone input. Chrome may use its online speech service. The transcript is editable before sending.
+- Set `TEST_REAL_PUSH=1` against a disposable loopback server or this repository’s deployed demo. The test waits for an actual simulator wicket through Web Push and unsubscribes. Existing user profiles are never used.
+- The first visit may wait for Render Free to wake. Later visits load the cached shell immediately and revalidate assets in the background. The last saved score is labelled until a live connection returns.
+- Duplicate in-flight AI calls share work. A provider returning HTTP 429 enters an increasing cooldown that respects Retry-After. A fallback provider can serve requests. The server reuses verified recap selections for identical innings, caches moderation decisions briefly and backs off failed commentary batches. These controls operate within the account quota.

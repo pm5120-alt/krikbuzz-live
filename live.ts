@@ -34,10 +34,13 @@ export async function api(path: string, body?: unknown) {
         "Content-Type": "application/json",
         Authorization: "Bearer " + session?.token,
       },
+      signal: AbortSignal.timeout(body ? 35000 : 15000),
       method: body ? "POST" : "GET",
       body: JSON.stringify(body),
     },
   );
+  if (!response.headers.get("content-type")?.includes("application/json"))
+    throw Error("Match server is starting. Please try again shortly.");
   const data = await response.json();
   if (!response.ok) throw Error(data.error?.message || "Request failed.");
   return data;
@@ -75,7 +78,7 @@ export function useMatch() {
     }
     let connecting = false;
     async function connect() {
-      if (connecting || stop) return;
+      if (connecting || stop || !navigator.onLine) return;
       connecting = true;
       try {
         const snapshot: State = await api("snapshot");
@@ -96,11 +99,16 @@ export function useMatch() {
             seq,
         );
         ws = socket;
+        const handshake = window.setTimeout(() => socket.close(), 12000);
         socket.onopen = () => {
+          clearTimeout(handshake);
           show("Live");
           tries = 0;
         };
-        socket.onclose = retry;
+        socket.onclose = () => {
+          clearTimeout(handshake);
+          retry();
+        };
         socket.onmessage = (e) => {
           const b = JSON.parse(e.data);
           if (b.type === "ball") {
@@ -133,6 +141,7 @@ export function useMatch() {
       }
     }
     function offline() {
+      clearTimeout(timer);
       show("Offline");
       ws?.close();
     }
@@ -140,6 +149,10 @@ export function useMatch() {
       clearTimeout(timer);
       if (!ws || ws.readyState === WebSocket.CLOSED) void connect();
     }
+    function resume() {
+      if (document.visibilityState === "visible" && navigator.onLine) online();
+    }
+    document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     void connect();
@@ -147,6 +160,7 @@ export function useMatch() {
       stop = true;
       ws?.close();
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", offline);
     };

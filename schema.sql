@@ -25,3 +25,5 @@ create index if not exists balls_seq on balls(seq);
 create table if not exists wicket_keys(id int primary key check(id=1), keys jsonb not null);
 create table if not exists wicket_subscriptions(endpoint text primary key, subscription jsonb not null);
 create table if not exists recaps(seq integer primary key, body jsonb not null);
+
+create table if not exists recap_choices(options text primary key, choices text not null);

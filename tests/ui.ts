@@ -41,7 +41,7 @@ try {
   });
   await page.context().setOffline(true);
   await page.reload();
-  await page.getByText(/Offline/).waitFor();
+  await page.locator(".connection-note").filter({ hasText: "Offline" }).waitFor();
   await page.locator(".score").waitFor();
   await page.context().setOffline(false);
   await page.locator(".live:not(.paused)").waitFor();
