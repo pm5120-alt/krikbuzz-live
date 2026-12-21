@@ -96,3 +96,24 @@ test("AI commentary is rejected when it adds facts", () => {
   ])
     expect(grounded(d, who + claim)).toBe(false);
 });
+
+test("only verified match facts can reach the answer", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "test-key");
+  let content = "Kavi Rao has 999 runs.";
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ choices: [{ message: { content } }] }),
+  );
+  try {
+    expect(await ask("What has Kavi scored?", balls)).toBe(refusal);
+    content = '["i1_top","made_up"]';
+    expect(await ask("Who leads?", balls)).toBe(refusal);
+    content = '["i1_top"]';
+    expect(await ask("Who leads?", balls)).toEqual(
+      await ask("Who is the top scorer?", balls),
+    );
+    expect(await ask("Who will win?", balls)).toBe(refusal);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});

@@ -53,7 +53,7 @@ function Dot({ b }: { b: Ball }) {
   );
 }
 function App() {
-  const { balls, chat, leaderboard, status } = useMatch();
+  const { balls, chat, leaderboard, status, recap } = useMatch();
   const [tab, select] = useState(0),
     [session, login] = useState(JSON.parse(localStorage.session || "null"));
   const [signup, toggle] = useState(false),
@@ -64,6 +64,61 @@ function App() {
     [question, setQ] = useState(""),
     [pick, mark] = useState(""),
     [text, write] = useState("");
+  const [alerts, setAlerts] = useState(false);
+  const [alertBusy, setAlertBusy] = useState(false);
+  const pushSupported =
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window;
+  useEffect(() => {
+    if (pushSupported)
+      void navigator.serviceWorker.ready
+        .then((reg) => reg.pushManager.getSubscription())
+        .then((sub) => setAlerts(!!sub))
+        .catch(() => setAlerts(false));
+  }, [pushSupported]);
+  async function toggleAlerts() {
+    if (!session) {
+      dialog.current?.showModal();
+      return;
+    }
+    setAlertBusy(true);
+    warn("");
+    try {
+      if (!alerts && (await Notification.requestPermission()) !== "granted")
+        throw Error(
+          "Enable notifications in your browser to receive wicket alerts.",
+        );
+      const reg = await navigator.serviceWorker.ready;
+      const old = await reg.pushManager.getSubscription();
+      if (old && alerts) {
+        await api("push", { ...old.toJSON(), remove: true });
+        await old.unsubscribe();
+        setAlerts(false);
+      } else {
+        const { key } = await api("push-key");
+        const sub =
+          old ??
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: key,
+          }));
+        try {
+          await api("push", sub.toJSON());
+        } catch (error) {
+          if (!old) await sub.unsubscribe();
+          throw error;
+        }
+        setAlerts(true);
+      }
+    } catch (error) {
+      warn(
+        error instanceof Error ? error.message : "Wicket alerts unavailable.",
+      );
+    } finally {
+      setAlertBusy(false);
+    }
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const conversationLog = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -72,6 +127,7 @@ function App() {
   }, [conversation, tab]);
   function go(i: number) {
     select(i);
+    window.scrollTo(0, 0);
     warn("");
   }
   async function act(method: string, data: any, done: (r: any) => void) {
@@ -220,6 +276,7 @@ function App() {
         {voice && (
           <button
             type="button"
+            disabled={asking}
             aria-label="Dictate question"
             onClick={() => {
               const mic = new voice();
@@ -322,7 +379,7 @@ function App() {
               {ix
                 ? s.runs > first.runs
                   ? "Delhi win"
-                  : s.balls === 120
+                  : s.balls === 120 || s.wickets === 10
                     ? s.runs === first.runs
                       ? "Match tied"
                       : "Mumbai win"
@@ -371,6 +428,34 @@ function App() {
           <div>
             {tab === 0 ? (
               <>
+                {pushSupported && (
+                  <button
+                    className="alert-toggle"
+                    aria-pressed={alerts}
+                    disabled={alertBusy}
+                    onClick={toggleAlerts}
+                  >
+                    {alertBusy
+                      ? "Updating alerts…"
+                      : alerts
+                        ? "Wicket alerts on · Turn off"
+                        : "Get wicket alerts"}
+                  </button>
+                )}
+                {recap && (
+                  <details className="card recap">
+                    <summary>
+                      {recap.cycle !== b.cycle ? "Previous match · " : ""}
+                      {teams[recap.innings - 1]} · {recap.runs}/{recap.wickets}{" "}
+                      · Highlights <ChevronDown size={18} />
+                    </summary>
+                    <ul>
+                      {recap.highlights.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 <details className="card">
                   <summary>
                     Scorecard <ChevronDown size={18} />
@@ -526,6 +611,24 @@ function App() {
             {signup ? "Sign up" : "Sign in"}
           </button>
         </form>
+        {!signup && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              act(
+                "auth/login",
+                { email: "fan@krikbuzz.example", password: "OpenFan2026" },
+                (r) => {
+                  localStorage.session = JSON.stringify(r);
+                  login(r);
+                  dialog.current?.close();
+                },
+              )
+            }
+          >
+            Try the shared fan account
+          </button>
+        )}
         <button
           onClick={() => {
             warn("");

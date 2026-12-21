@@ -11,7 +11,20 @@ export interface Message {
   name: string;
   text: string;
 }
-type State = { balls: Ball[]; chat: Message[]; leaderboard: Rank[] };
+type Recap = {
+  seq: number;
+  cycle: number;
+  innings: number;
+  runs: number;
+  wickets: number;
+  highlights: string[];
+};
+type State = {
+  recap?: Recap;
+  balls: Ball[];
+  chat: Message[];
+  leaderboard: Rank[];
+};
 export async function api(path: string, body?: unknown) {
   const session = JSON.parse(localStorage.session || "null");
   const response = await fetch(
@@ -60,7 +73,10 @@ export function useMatch() {
         Math.min(10000, 500 * 2 ** tries++) + Math.random() * 350,
       );
     }
+    let connecting = false;
     async function connect() {
+      if (connecting || stop) return;
+      connecting = true;
       try {
         const snapshot: State = await api("snapshot");
         if (stop) return;
@@ -94,6 +110,10 @@ export function useMatch() {
               socket.close();
             }
           }
+          if (b.type === "summary")
+            set((s) =>
+              s.recap && s.recap.seq > b.seq ? s : { ...s, recap: b },
+            );
           if (b.type === "commentary")
             set((s) => ({
               ...s,
@@ -108,18 +128,26 @@ export function useMatch() {
         };
       } catch {
         retry();
+      } finally {
+        connecting = false;
       }
     }
     function offline() {
       show("Offline");
       ws?.close();
     }
+    function online() {
+      clearTimeout(timer);
+      if (!ws || ws.readyState === WebSocket.CLOSED) void connect();
+    }
+    window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     void connect();
     return () => {
       stop = true;
       ws?.close();
       clearTimeout(timer);
+      window.removeEventListener("online", online);
       window.removeEventListener("offline", offline);
     };
   }, []);

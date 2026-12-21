@@ -190,6 +190,21 @@ export function grounded(d: Delivery, text: unknown): text is string {
     return false;
   const counts = "one|two|three|four|five|six|seven|eight|nine|ten".split("|");
   if (counts.some((word, i) => i + 1 !== d.runs && has(word))) return false;
+  if (d.runs === 1 && !has("single|one|1")) return false;
+  if (d.runs === 2 && !has("two|2|double|couple|brace")) return false;
+  if (d.runs === 3 && !has("three|3|triple")) return false;
+  if (
+    !d.runs &&
+    !d.extra &&
+    !d.wicket &&
+    !has("dot|no run|no runs|scoreless|nothing")
+  )
+    return false;
+  if (d.wicket === "run out" && !has("run.out")) return false;
+  if (d.wicket !== "run out" && has("run.out")) return false;
+  if (d.wicket === "bowled" && !has("bowled")) return false;
+  if (d.runs && has("no run|no runs|scoreless")) return false;
+  if (d.extra === "bye" && has("leg.byes?")) return false;
   if (has("fours") || has("sixes")) return false;
   if (has("maximum") && d.runs !== 6) return false;
   if (has("boundary") && d.runs !== 4 && d.runs !== 6) return false;

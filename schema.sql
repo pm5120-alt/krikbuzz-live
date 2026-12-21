@@ -1,3 +1,4 @@
+create schema if not exists krik;
 set search_path to krik;
 create table if not exists users(
  id serial primary key, email text unique not null, name text not null,
@@ -21,3 +22,7 @@ create table if not exists chat_messages(
 create table if not exists ai_lines(position integer primary key, body text not null);
 create index if not exists balls_cycle on balls(cycle,innings,over_no);
 create index if not exists balls_seq on balls(seq);
+
+create table if not exists wicket_keys(id int primary key check(id=1), keys jsonb not null);
+create table if not exists wicket_subscriptions(endpoint text primary key, subscription jsonb not null);
+create table if not exists recaps(seq integer primary key, body jsonb not null);

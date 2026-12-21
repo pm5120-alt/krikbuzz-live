@@ -1,0 +1,32 @@
+name: Live WebSocket benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/live.yml", "tests/load.ts", "hub.ts"]
+permissions:
+  contents: read
+jobs:
+  live:
+    if: github.repository == 'pm5120-alt/krikbuzz-live'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      BASE_URL: https://krikbuzz-live-fbou.onrender.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Wait for Render to serve this commit
+        run: |
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 10 "$BASE_URL/api/time" | jq -e --arg sha "$GITHUB_SHA" '.revision == $sha'; then
+              exit 0
+            fi
+            sleep 6
+          done
+          exit 1
+      - run: npm run loadtest

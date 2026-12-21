@@ -40,6 +40,12 @@ assert.equal(account.user.role, "fan");
 assert.ok(account.token);
 token = (await api("auth/login", login)).token;
 await api(path + "simulate", {}, 403);
+assert.match((await api(path + "push-key")).key, /^[A-Za-z0-9_-]{87}$/);
+await api(
+  path + "push",
+  { endpoint: "https://example.com/", keys: { auth: "x", p256dh: "y" } },
+  400,
+);
 const m = (await api("matches")).matches[0];
 assert.equal(m.id, "demo");
 const { balls } = await api(path + "balls?since=" + Math.max(0, m.seq - 3));

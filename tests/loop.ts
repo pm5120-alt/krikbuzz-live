@@ -31,6 +31,9 @@ if (!dir) {
     );
     for (let i = 0; i < plan.length; i++) await tick();
     assert.equal(latest().seq, plan.length);
+    const summaries = await query("select body from recaps order by seq");
+    assert.equal(summaries.length, 2);
+    assert.ok(summaries.every((row) => row.body.highlights.length === 3));
     const runs = plan
       .filter((b) => b.innings === 1 && b.over === 1)
       .reduce((n, b) => n + total(b), 0);

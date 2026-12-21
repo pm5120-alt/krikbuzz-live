@@ -7,20 +7,35 @@ const deadline = setTimeout(() => {
   process.exit(1);
 }, 90000);
 deadline.unref();
+let retries = 0;
+async function read(path: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(base + path, {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw Error("HTTP " + response.status);
+      return await response.json();
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      retries++;
+      await pause(300);
+    }
+  }
+}
 const samples: number[] = [];
 let offset = 0,
   best = Infinity;
 for (let i = 0; i < 7; i++) {
   const t = Date.now(),
-    { now } = await (await fetch(base + "/api/time")).json(),
+    { now } = await read("/api/time"),
     end = Date.now();
   if (end - t < best) {
     best = end - t;
     offset = now - (t + end) / 2;
   }
 }
-const seq = async () =>
-  (await (await fetch(base + "/api/matches")).json()).matches[0].seq;
+const seq = async () => (await read("/api/matches")).matches[0].seq;
 const start = await seq();
 const clients = Array.from({ length: 50 }, () => ({
   last: start,
@@ -33,8 +48,17 @@ let measuring = false,
 function connect(c: (typeof clients)[number]) {
   const ws = (c.ws = new WebSocket(
     base.replace(/^http/, "ws") + "/ws?matchId=demo&since=" + c.last,
+    { handshakeTimeout: 8000 },
   ));
   ws.on("open", () => (c.open = true));
+  ws.on("error", (error) => {
+    if (c.open) throw error;
+    retries++;
+    setTimeout(() => connect(c), 250 + Math.random() * 500);
+  });
+  ws.on("close", () => {
+    if (c.ws === ws) c.open = false;
+  });
   ws.on("message", (raw) => {
     const b = JSON.parse(raw.toString());
     if (b.type !== "ball") return;
@@ -45,9 +69,15 @@ function connect(c: (typeof clients)[number]) {
 }
 clients.forEach(connect);
 async function until(check: () => boolean) {
-  const end = Date.now() + 18000;
+  const end = Date.now() + 30000;
   while (!check()) {
-    assert.ok(Date.now() < end, "client timeout");
+    assert.ok(
+      Date.now() < end,
+      "client timeout, connected " +
+        clients.filter((c) => c.open).length +
+        ", retries " +
+        retries,
+    );
     await pause(30);
   }
 }
@@ -69,6 +99,7 @@ clients.forEach((c) => c.ws!.terminate());
 samples.sort((a, b) => a - b);
 console.log({
   clients: 50,
+  retries,
   start,
   cut,
   replayed,

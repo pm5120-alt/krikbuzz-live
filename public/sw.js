@@ -40,3 +40,18 @@ self.addEventListener("fetch", (event) => {
     })(),
   );
 });
+
+self.addEventListener("push", (event) => {
+  const { body, seq } = event.data.json();
+  event.waitUntil(
+    self.registration.showNotification("Wicket! · Krikbuzz", {
+      body,
+      tag: "wicket-" + seq,
+      icon: "/ball.svg",
+    }),
+  );
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow("/"));
+});

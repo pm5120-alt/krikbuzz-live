@@ -597,3 +597,25 @@ dialog input {
     font-size: 11px;
   }
 }
+
+.alert-toggle {
+  color: var(--green);
+  margin-bottom: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  background: white;
+}
+.alert-toggle[aria-pressed="true"] {
+  background: #d8f4e5;
+}
+.recap li {
+  margin: 8px 0;
+  line-height: 1.45;
+}
+.recap ul {
+  padding-left: 20px;
+  margin-bottom: 0;
+}
+html {
+  scroll-padding-top: min(370px, 48vh);
+}

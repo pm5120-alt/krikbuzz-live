@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { pushKey, subscription } from "./push";
 import express from "express";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -60,7 +61,9 @@ if (env.ADMIN_EMAIL && env.ADMIN_PASSWORD)
   await seed(env.ADMIN_EMAIL, env.ADMIN_PASSWORD, "Match admin", "admin");
 await seed("fan@krikbuzz.example", "OpenFan2026", "Guest fan", "fan");
 app.get("/api/health", (_, res) => res.json({ status: "ok" }));
-app.get("/api/time", (_, res) => res.json({ now: Date.now() }));
+app.get("/api/time", (_, res) =>
+  res.json({ now: Date.now(), revision: env.RENDER_GIT_COMMIT }),
+);
 app.post(["/api/auth/signup", "/api/auth/login"], async (req, res) => {
   const { email, password } = auth.parse(req.body);
   const signup = req.path.endsWith("signup");
@@ -120,6 +123,8 @@ api.get("/snapshot", async (_, res) => {
     chat: chat.reverse(),
     leaderboard: await board(),
     balls: history,
+    recap: (await query("select body from recaps order by seq desc limit 1"))[0]
+      ?.body,
   });
 });
 api.use(async (req, res, go) => {
@@ -139,6 +144,21 @@ api.use(async (req, res, go) => {
   if (!user) throw new Problem(401, "Please sign in again.");
   res.locals.user = user;
   go();
+});
+api.get("/push-key", async (_, res) => res.json({ key: await pushKey() }));
+api.post("/push", async (req, res) => {
+  const sub = subscription.parse(req.body);
+  if (req.body.remove === true)
+    await query(
+      "delete from wicket_subscriptions where endpoint=$1 and subscription=$2",
+      [sub.endpoint, JSON.stringify(sub)],
+    );
+  else
+    await query(
+      "insert into wicket_subscriptions values($1,$2) on conflict(endpoint) do update set subscription=excluded.subscription",
+      [sub.endpoint, JSON.stringify(sub)],
+    );
+  res.json({ ok: true });
 });
 api.post("/simulate", async (_, res) => {
   if (res.locals.user.role !== "admin") throw new Problem(403, "Admin only.");

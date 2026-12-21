@@ -12,6 +12,11 @@ import {
   type Ball,
 } from "./cricket";
 import { model, enabled } from "./ai";
+import { notifyWicket } from "./push";
+import { Redis } from "ioredis";
+import { randomUUID } from "node:crypto";
+const instance = randomUUID();
+let bus: Redis | undefined;
 const plan = script();
 const lines = new Map<number, string>();
 const attempts = new Map<number, number>();
@@ -59,6 +64,11 @@ async function catchUp(
   since: number,
   end: number,
 ) {
+  // Most mobile reconnects can be served entirely from this cycle.
+  if (history.length && since >= history[0].seq - 1) {
+    s.flush(history.filter((b) => b.seq > since && b.seq <= end));
+    return;
+  }
   while (since < end && ws.readyState === WebSocket.OPEN) {
     const page = await query(
       "select delivery from balls where match_id='demo' and seq>$1 and seq<=$2 order by seq limit 256",
@@ -83,6 +93,13 @@ function send(ws: WebSocket, raw: string) {
   ws.send(raw);
 }
 export function publish(event: any) {
+  broadcast(event);
+  if (bus)
+    void bus
+      .publish("krikbuzz:demo", JSON.stringify({ instance, event }))
+      .catch(() => console.warn("Redis publish failed"));
+}
+function broadcast(event: any) {
   const raw = JSON.stringify(event);
   for (const [ws, s] of peers)
     if (event.type === "ball") s.live(event, raw);
@@ -138,7 +155,7 @@ export async function tick() {
       leader = await lock();
       const before = latest()?.seq ?? 0;
       await restore();
-      for (const b of history) if (b.seq > before) publish(b);
+      for (const b of history) if (b.seq > before) broadcast(b);
       if (!leader) return false;
     }
     const seq = (latest()?.seq ?? 0) + 1;
@@ -175,28 +192,79 @@ where cycle=$2 and innings=$3 and over_no=$4 and points is null and $7::boolean`
     history.push(ball);
     ball.sentAt = Date.now();
     publish(ball);
-    if (end) {
-      const s = score(history.filter((b) => b.innings === d.innings));
-      publish({
-        type: "summary",
-        innings: d.innings,
-        highlights: [
-          s.runs + " runs",
-          s.wickets + " wickets",
-          s.sixes + " sixes",
-        ],
-      });
-    }
+    if (ball.wicket)
+      void notifyWicket(ball).catch(() =>
+        console.warn("Alert queue unavailable"),
+      );
+    if (end)
+      void recap(history.filter((b) => b.innings === d.innings)).catch(() =>
+        console.warn("Recap unavailable"),
+      );
     if (finish || !pos)
       publish({ type: "leaderboard", leaderboard: await board() });
-    if (seq % 240 === 0)
-      await query(
-        "delete from balls where created_at<now()-interval '24 hours' and cycle<$1",
-        [cycle],
-      );
     return true;
   } finally {
     busy = false;
+  }
+}
+async function recap(balls: Ball[]) {
+  const last = balls.at(-1)!;
+  const sc = score(balls);
+  const [name, bat] = Object.entries(sc.bat).sort(
+    (a, b) => b[1].runs - a[1].runs,
+  )[0];
+  const [bowler, figures] = Object.entries(sc.bowl).sort(
+    (a, b) => b[1].wickets - a[1].wickets,
+  )[0];
+  const options = [
+    name + " led the batting with " + bat.runs + " off " + bat.balls + ".",
+    bowler + " finished with " + figures.wickets + " for " + figures.runs + ".",
+    sc.fours + " fours and " + sc.sixes + " sixes.",
+    "Run rate of " + sc.rate + ".",
+    "The final over produced " +
+      balls
+        .filter((b) => b.over === last.over)
+        .reduce((n, b) => n + total(b), 0) +
+      " runs.",
+  ];
+  const body = {
+    type: "summary",
+    seq: last.seq,
+    cycle: last.cycle,
+    innings: last.innings,
+    runs: sc.runs,
+    wickets: sc.wickets,
+    highlights: options.slice(0, 3),
+  };
+  async function save() {
+    await query(
+      "insert into recaps values($1,$2) on conflict(seq) do update set body=excluded.body",
+      [last.seq, JSON.stringify(body)],
+    );
+    publish(body);
+  }
+  await save();
+  if (!enabled) return;
+  const result = await model(
+    "Curate the three most interesting distinct highlights for this cricket innings. Return only a JSON array of three zero-based option indices.",
+    { options },
+    8000,
+    true,
+  );
+  let chosen;
+  try {
+    chosen = JSON.parse(result);
+  } catch {
+    return;
+  }
+  if (
+    Array.isArray(chosen) &&
+    chosen.length === 3 &&
+    new Set(chosen).size === 3 &&
+    chosen.every((i) => Number.isInteger(i) && options[i])
+  ) {
+    body.highlights = chosen.map((i) => options[i]);
+    await save();
   }
 }
 export async function warm() {
@@ -211,15 +279,22 @@ export async function warm() {
 async function warmCommentary() {
   // The demo repeats one script, so each position needs writing only once.
   const from = latest().seq % plan.length;
+  if (
+    lines.size < plan.length &&
+    attempts.size &&
+    [...attempts.values()].every((n) => n >= 2)
+  )
+    attempts.clear();
   const batch = plan
     .map((_, n) => (from + n) % plan.length)
     .filter((i) => !lines.has(i) && (attempts.get(i) ?? 0) < 2)
     .slice(0, 16);
   if (!batch.length) return;
   const answer = await model(
-    "Write one short, lively line of cricket commentary for each delivery, using only its fields. Use the striker and bowler full names. Say SIX, FOUR, OUT, wide, no-ball, bye or leg bye when it applies. Never mention scores, totals, other players, shot types or field positions. Return ONLY a JSON array of strings in input order.",
+    "Write one short, lively line of cricket commentary for each delivery, using only its fields. Use the striker and bowler full names. Always state the result explicitly: dot ball, single, two, three, SIX, FOUR, OUT bowled, OUT run out, wide, no-ball, bye or leg bye when it applies. Never mention scores, totals, other players, shot types or field positions. Return ONLY a JSON array of strings in input order.",
     batch.map((i) => plan[i]),
     20000,
+    true,
   );
   let written: unknown;
   try {
@@ -232,11 +307,12 @@ async function warmCommentary() {
     attempts.set(i, (attempts.get(i) ?? 0) + 1);
     const body = written[j];
     if (!grounded(plan[i], body)) continue;
-    await query("insert into ai_lines values($1,$2) on conflict do nothing", [
-      i,
-      body,
-    ]);
+    await query(
+      "insert into ai_lines values($1,$2) on conflict(position) do update set body=excluded.body",
+      [i, body],
+    );
     lines.set(i, body);
+    attempts.delete(i);
     const b = history.find((ball) => (ball.seq - 1) % plan.length === i);
     if (b) {
       await query("update balls set delivery=$1 where seq=$2", [
@@ -252,6 +328,24 @@ export async function start() {
   for (const row of await query("select * from ai_lines"))
     if (plan[row.position] && grounded(plan[row.position], row.body))
       lines.set(row.position, row.body);
+  if (process.env.REDIS_URL) {
+    bus = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });
+    const sub = bus.duplicate();
+    for (const connection of [bus, sub])
+      connection.on("error", () => console.warn("Redis unavailable"));
+    sub.on("message", (_, raw) => {
+      const message = JSON.parse(raw);
+      if (message.instance === instance) return;
+      const event = message.event;
+      if (event.type === "ball") {
+        if (leader || busy || event.seq !== (latest()?.seq ?? 0) + 1) return;
+        if (latest()?.cycle !== event.cycle) history = [];
+        history.push(event);
+      }
+      broadcast(event);
+    });
+    await sub.subscribe("krikbuzz:demo");
+  }
   await restore();
   if (!history.length) await tick();
   setInterval(() => tick().catch(() => console.error("Delivery failed")), 2500);
