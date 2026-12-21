@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 vi.mock("../db", () => ({ query: vi.fn(), lock: vi.fn() }));
 import { stream } from "../hub";
-import { ask, refusal, allow, abusive } from "../ai";
+import { ask, refusal, unavailable, allow, abusive } from "../ai";
 import { script, line, grounded, type Ball } from "../cricket";
 const balls = script()
   .slice(0, 8)
@@ -28,42 +28,53 @@ test("offline fallback refuses unsupported match statistics", async () => {
     "what is Kavi Rao's age?",
     "what did an unknown player score?",
   ])
-    expect(await ask(q, balls)).toBe(refusal);
+    expect([refusal, unavailable]).toContain(await ask(q, balls));
   expect(await ask("Who is the top scorer?", balls)).toContain("leads with");
 });
-test("reactions recover from a refusal even without Gemini", async () => {
-  const conversation = [{ question: "Who will win?", answer: refusal }];
-  const reply = await ask("wtf?", balls, conversation);
-  expect(reply).toContain("Were you asking");
-  conversation.push({ question: "wtf?", answer: reply });
-  expect(await ask("wtf man", balls, conversation)).toContain(
-    line(balls.at(-1)!),
-  );
-  expect(await ask("bro, what's the score?", balls)).toBe(
-    await ask("score", balls),
-  );
-  expect(await ask("wtf did Kohli score?", balls)).toBe(refusal);
-  expect(await ask("what can you do?", balls)).toContain("compare batters");
-});
-
-test("unfamiliar reactions can use a safe Gemini intent without echoing claims", async () => {
+test("Gemini drives unexpected dialogue, conventional prompts and follow-ups with fresh facts", async () => {
   vi.stubEnv("GEMINI_API_KEY", "test-key");
-  let content = '{"social":"reaction","answer":"Kohli scored 999"}';
-  vi.stubGlobal("fetch", async () =>
-    Response.json({ choices: [{ message: { content } }] }),
-  );
+  const turns: { question: string; answer: string }[] = [];
+  const messages = [
+    ["wtf?", "Did I misunderstand your last question?", []],
+    [
+      "Imagine we are watching from the cheap seats",
+      "Pass the popcorn, I am in!",
+      [],
+    ],
+    ["Who is the top scorer?", "Here’s the leader.", ["i1_top"]],
+    ["and how many boundaries did he hit?", "", ["i1_boundariesBy0"]],
+  ] as const;
+  const calls: any[] = [];
+  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+    const request = JSON.parse(String(options.body));
+    const [, reply, facts] = messages[calls.length];
+    calls.push(request);
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ reply, facts }) } }],
+    });
+  });
   try {
-    const reply = await ask("that left me completely puzzled", balls);
-    expect(reply).toContain(line(balls.at(-1)!));
-    expect(reply).not.toContain("999");
-    content = "Kohli won the trophy";
-    expect(await ask("hey, which player got the trophy?", balls)).toBe(refusal);
+    for (const [i, [question, reply]] of messages.entries()) {
+      const live =
+        i === 3 ? [...balls, { ...balls[7], runs: 4, seq: 9 }] : balls;
+      const answer = await ask(question, live, turns);
+      expect(answer).toContain(reply);
+      const input = JSON.parse(calls[i].messages[1].content);
+      expect(input.conversation).toEqual(turns);
+      expect(input.question).toBe(question);
+      expect(calls[i].response_format.type).toBe("json_object");
+      turns.push({ question, answer });
+    }
+    expect(turns[2].answer).toContain("Jay Roy leads with 4");
+    expect(turns[3].answer).toContain("Jay Roy has hit 1 four and 0 sixes.");
   } finally {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   }
 });
-
+test("provider downtime is explicit for casual conversation", async () => {
+  expect(await ask("wtf?", balls)).toBe(unavailable);
+});
 test("Gemini answers greetings and receives fresh match facts and previous turns", async () => {
   const conversation = [
     { question: "Who is batting?", answer: "Kavi Rao is batting." },
@@ -81,7 +92,9 @@ test("Gemini answers greetings and receives fresh match facts and previous turns
     expect(input.match.innings[0].runs).toBe(
       balls.reduce((sum, d) => sum + d.runs + d.extras, 0),
     );
-    return Response.json({ choices: [{ message: { content: reply } }] });
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ reply, facts: [] }) } }],
+    });
   });
   vi.stubEnv("GEMINI_API_KEY", "test-key");
   vi.stubEnv("GEMINI_MODEL", "gemini-helium");
@@ -101,7 +114,13 @@ test("chatbot tries a second Gemini model when Helium is overloaded", async () =
       return new Response(null, { status: 503 });
     expect(body.model).toBe("gemini-4-hydrogen");
     return Response.json({
-      choices: [{ message: { content: "Hey, cricket fan!" } }],
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({ reply: "Hey, cricket fan!", facts: [] }),
+          },
+        },
+      ],
     });
   });
   vi.stubEnv("GEMINI_API_KEY", "test-key");
@@ -138,13 +157,24 @@ test("only verified match facts can reach the answer", async () => {
   );
   try {
     expect(await ask("What has Kavi scored?", balls)).toBe(refusal);
-    content = '["i1_top","made_up"]';
+    content = JSON.stringify({ reply: "", facts: ["i1_top", "made_up"] });
     expect(await ask("Who leads?", balls)).toBe(refusal);
-    content = '["i1_top"]';
-    expect(await ask("Who leads?", balls)).toEqual(
-      await ask("Who is the top scorer?", balls),
+    content = JSON.stringify({
+      reply: "He scored 999 runs",
+      facts: ["i1_top"],
+    });
+    expect(await ask("Who leads?", balls)).toBe(
+      "Jay Roy leads with 4 runs off 3 balls for Mumbai Tides.",
     );
-    expect(await ask("Who will win?", balls)).toBe(refusal);
+    content = JSON.stringify({ reply: "He scored fifty runs", facts: [] });
+    expect(await ask("How many?", balls)).toBe(refusal);
+    content = JSON.stringify({
+      reply: "I can’t predict the result.",
+      facts: [],
+    });
+    expect(await ask("Who will win?", balls)).toBe(
+      "I can’t predict the result.",
+    );
   } finally {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
