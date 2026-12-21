@@ -32,6 +32,7 @@ import {
   type Ball,
 } from "./cricket";
 import { Stadium, Crest } from "./stadium";
+import { Broadcast, headline } from "./broadcast";
 import "./style.css";
 const tabs = ["Feed", "Predict", "Chat", "Ask", "Leaderboard"];
 const icons = [Radio, ChartNoAxesColumn, MessagesSquare, Sparkles, Trophy];
@@ -174,7 +175,7 @@ function OverChart({ balls }: { balls: Ball[] }) {
 }
 
 function App() {
-  const { balls, chat, leaderboard, status, recap } = useMatch();
+  const { balls, chat, leaderboard, status, recap, moment } = useMatch();
   const [tab, select] = useState(0),
     [session, login] = useState(JSON.parse(localStorage.session || "null"));
   const [signup, toggle] = useState(false),
@@ -629,6 +630,13 @@ function App() {
         <div className="stick" ref={scorePanel}>
           <section className="hero">
             <Stadium innings={b.innings} />
+            {moment && (
+              <Broadcast
+                key={moment.seq}
+                ball={moment}
+                score={s.runs + "/" + s.wickets}
+              />
+            )}
             <div className="meta">
               <span className={"live " + (status === "Live" ? "" : "paused")}>
                 <i />
@@ -705,7 +713,10 @@ function App() {
               <b>
                 {teams[ix]} · {s.runs}/{s.wickets}
               </b>{" "}
-              {s.overs} ov <span>{status}</span>
+              {s.overs} ov{" "}
+              <span className={moment ? "mini-call" : undefined}>
+                {moment ? headline(moment) : status}
+              </span>
             </div>
           )}
           {tabs.map((t, i) => {

@@ -1,0 +1,342 @@
+.hero > .broadcast {
+  --accent: #c9ff42;
+  --wash: #007d65;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  overflow: hidden;
+  container-type: size;
+  background:
+    radial-gradient(ellipse at center, var(--wash), transparent 73%), #030b26c9;
+  animation: broadcast-cut 1.8s both;
+}
+.hero > .call-six {
+  --accent: #ffdb55;
+  --wash: #7221d5;
+}
+.hero > .call-wicket {
+  --accent: #ff465e;
+  --wash: #c2063b;
+}
+.broadcast::before,
+.broadcast::after {
+  content: "";
+  position: absolute;
+  inset: -40% -20%;
+  background: repeating-linear-gradient(
+    117deg,
+    transparent 0 21px,
+    #fff2 21px 22px
+  );
+  mask-image: linear-gradient(
+    90deg,
+    black,
+    transparent 45%,
+    transparent 55%,
+    black
+  );
+  transform: skewX(-12deg);
+}
+.broadcast::after {
+  inset: 0;
+  background: var(--accent);
+  clip-path: polygon(
+    0 0,
+    19% 0,
+    0 14%,
+    0 0,
+    100% 100%,
+    81% 100%,
+    100% 86%,
+    100% 100%
+  );
+  mask-image: none;
+  transform: none;
+}
+.call-plate {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  font-size: min(16cqw, 43cqh);
+  transform: rotate(-4deg);
+  animation: plate-in 0.42s cubic-bezier(0.17, 0.89, 0.32, 1.25) both;
+}
+.call-title {
+  display: flex;
+  align-items: center;
+  gap: 0.15em;
+  font: var(--display);
+  line-height: 1.08;
+  color: white;
+  letter-spacing: -0.018em;
+  text-transform: uppercase;
+  padding: 0 0.35em 0.06em 0.28em;
+  position: relative;
+  isolation: isolate;
+  text-shadow: 0.035em 0.035em #040a20;
+}
+.call-title::before {
+  content: "";
+  position: absolute;
+  inset: 4% 0 1%;
+  transform: skewX(-18deg);
+  z-index: -1;
+  background: linear-gradient(110deg, #101c43, #040923);
+  border-top: 3px solid var(--accent);
+  box-shadow:
+    0.065em 0.055em var(--accent),
+    -0.09em -0.035em #fff3,
+    -0.15em -0.035em var(--accent);
+}
+.call-digit {
+  color: var(--accent);
+  font-size: 1.15em;
+  line-height: 0.95;
+}
+.call-caption,
+.call-score {
+  font-size: clamp(10px, 4.9cqh, 14px);
+  color: #070f2b;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  padding: 0.4em 1.3em;
+  background: var(--accent);
+  clip-path: polygon(6% 0, 100% 0, 94% 100%, 0 100%);
+  margin-top: 0.18em;
+}
+.call-wicket .call-caption {
+  background: white;
+}
+.call-score {
+  position: absolute;
+  right: 3%;
+  top: 6%;
+  background: #09102e;
+  color: white;
+  font-size: clamp(13px, 6cqh, 18px);
+  padding: 0.25em 0.8em;
+}
+.burst {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-size: min(15cqw, 35cqh);
+}
+.burst i {
+  position: absolute;
+  width: 0.65em;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--accent));
+  transform: rotate(var(--angle)) translateX(2.7em);
+  animation: scatter 0.85s calc(90ms + var(--lag)) ease-out both;
+}
+.burst i:nth-child(odd) {
+  background: white;
+  width: 0.18em;
+}
+.call-six .burst i {
+  height: 0.1em;
+  width: 0.18em;
+  animation: confetti 1.42s var(--lag) ease-out both;
+}
+.call-six .burst i:nth-child(3n) {
+  background: #ff78e1;
+}
+.call-six .burst i:nth-child(4n) {
+  background: #4dfbe8;
+}
+.call-six .call-plate {
+  animation-name: loft;
+}
+.timber {
+  height: 0.77em;
+  display: flex;
+  gap: 0.045em;
+  position: relative;
+  transform: skewX(-9deg);
+}
+.timber i,
+.timber b {
+  width: 0.067em;
+  border-radius: 0.02em;
+  background: linear-gradient(#fff 4%, #ff465e 7% 27%, #fff 30% 100%);
+  box-shadow: 0 0 0.11em #ff3255;
+}
+.timber i:nth-child(3) {
+  transform-origin: bottom;
+  animation: stump-hit 0.5s 0.27s ease-out both;
+}
+.timber b {
+  position: absolute;
+  left: 0;
+  top: -0.035em;
+  height: 0.04em;
+  width: 0.15em;
+  background: #ffdb55;
+  animation: bail-left 1.1s 0.27s ease-out both;
+}
+.timber b:last-child {
+  left: 0.15em;
+  animation-name: bail-right;
+}
+.tracer {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0;
+  height: 0;
+  animation: drive 0.68s 0.02s ease-in both;
+}
+.tracer i {
+  position: absolute;
+  width: 12cqh;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 30% 24%,
+    #ff8878,
+    #eb2544 38%,
+    #7c0023 80%
+  );
+  box-shadow: 0 2px 8px #09052590;
+  animation: seam 0.4s linear 2;
+  overflow: hidden;
+}
+.tracer i::before {
+  content: "";
+  position: absolute;
+  inset: -5% 40%;
+  border-inline: 2px dashed white;
+}
+.tracer::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 28cqw;
+  height: 12cqh;
+  background: linear-gradient(90deg, transparent, var(--accent));
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+.call-six .tracer {
+  animation-name: sail;
+}
+.call-wicket .tracer {
+  animation-name: strike;
+  animation-duration: 0.48s;
+}
+.mini .mini-call {
+  background: var(--lime);
+  color: #061638;
+  padding: 2px 9px;
+  border-radius: 3px;
+  animation: plate-in 0.32s ease-out both;
+}
+@keyframes broadcast-cut {
+  0% {
+    clip-path: polygon(-30% 0, -30% 0, -55% 100%, -55% 100%);
+  }
+  12%,
+  84% {
+    clip-path: polygon(0 0, 125% 0, 100% 100%, -25% 100%);
+  }
+  100% {
+    clip-path: polygon(125% 0, 125% 0, 100% 100%, 100% 100%);
+  }
+}
+@keyframes plate-in {
+  from {
+    transform: translateX(-48%) rotate(-8deg) scale(0.65);
+    opacity: 0;
+  }
+}
+@keyframes loft {
+  from {
+    transform: translateY(85%) rotate(10deg) scale(0.48);
+    opacity: 0;
+  }
+}
+@keyframes drive {
+  from {
+    transform: translate(-15cqw, 25cqh) rotate(-12deg);
+  }
+  to {
+    transform: translate(140cqw, -22cqh) rotate(-12deg);
+  }
+}
+@keyframes sail {
+  from {
+    transform: translate(-10cqw, 51cqh) rotate(-30deg);
+  }
+  to {
+    transform: translate(98cqw, -90cqh) rotate(-30deg);
+  }
+}
+@keyframes strike {
+  from {
+    transform: translate(-12cqw, -12cqh);
+  }
+  to {
+    transform: translate(140cqw, -1cqh);
+  }
+}
+@keyframes seam {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes scatter {
+  from {
+    transform: rotate(var(--angle)) translateX(0.4em);
+  }
+  to {
+    transform: rotate(var(--angle)) translateX(6em);
+    opacity: 0;
+  }
+}
+@keyframes confetti {
+  0% {
+    transform: rotate(var(--angle)) translateX(0.5em);
+  }
+  50% {
+    transform: translateY(-0.4em) rotate(var(--angle)) translateX(3em)
+      rotate(160deg);
+  }
+  100% {
+    transform: translateY(2.7em) rotate(var(--angle)) translateX(4em)
+      rotate(470deg);
+    opacity: 0;
+  }
+}
+@keyframes bail-left {
+  to {
+    transform: translate(-1.35em, -0.65em) rotate(-390deg);
+    opacity: 0;
+  }
+}
+@keyframes bail-right {
+  to {
+    transform: translate(0.55em, -1.2em) rotate(520deg);
+    opacity: 0;
+  }
+}
+@keyframes stump-hit {
+  to {
+    transform: rotate(14deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero > .broadcast,
+  .broadcast *,
+  .mini .mini-call {
+    animation: none !important;
+  }
+  .tracer,
+  .burst {
+    display: none;
+  }
+}

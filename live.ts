@@ -46,6 +46,12 @@ export async function api(path: string, body?: unknown) {
   return data;
 }
 export function useMatch() {
+  const [moment, setMoment] = useState<Ball | null>(null);
+  useEffect(() => {
+    if (!moment) return;
+    const timer = window.setTimeout(() => setMoment(null), 1850);
+    return () => clearTimeout(timer);
+  }, [moment]);
   const [state, set] = useState<State>({
     balls: JSON.parse(localStorage.balls || "[]"),
     chat: [],
@@ -58,10 +64,15 @@ export function useMatch() {
       ws: WebSocket | undefined,
       timer: number,
       tries = 0;
-    function received(b: Ball) {
+    function received(b: Ball, live = false) {
       if (b.seq <= seq) return;
       if (b.seq !== seq + 1) throw Error("Gap");
       seq = b.seq;
+      setMoment(
+        live && !document.hidden && (b.wicket || b.runs === 4 || b.runs === 6)
+          ? b
+          : null,
+      );
       set((s) => ({
         ...s,
         balls: s.balls.at(-1)?.cycle === b.cycle ? [...s.balls, b] : [b],
@@ -113,7 +124,7 @@ export function useMatch() {
           const b = JSON.parse(e.data);
           if (b.type === "ball") {
             try {
-              received(b);
+              received(b, !b.replay);
             } catch {
               socket.close();
             }
@@ -150,6 +161,7 @@ export function useMatch() {
       if (!ws || ws.readyState === WebSocket.CLOSED) void connect();
     }
     function resume() {
+      if (document.hidden) setMoment(null);
       if (document.visibilityState === "visible" && navigator.onLine) online();
     }
     document.addEventListener("visibilitychange", resume);
@@ -168,5 +180,5 @@ export function useMatch() {
   useEffect(() => {
     if (state.balls.length) localStorage.balls = JSON.stringify(state.balls);
   }, [state.balls]);
-  return { ...state, status };
+  return { ...state, status, moment: status === "Live" ? moment : null };
 }

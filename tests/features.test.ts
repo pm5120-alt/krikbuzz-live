@@ -13,6 +13,16 @@ test("buffer races skip overlapping deliveries", () => {
   s.flush(balls.slice(2, 6));
   expect(seen).toEqual([3, 4, 5, 6, 7, 8]);
 });
+test("only fresh socket events are eligible for on-air celebrations", () => {
+  const seen: Ball[] = [];
+  const s = stream(0, (raw) => seen.push(JSON.parse(raw)));
+  s.replayOne(balls[0]);
+  s.live(balls[2], JSON.stringify(balls[2]));
+  s.flush([balls[1]]);
+  s.live(balls[3], JSON.stringify(balls[3]));
+  expect(seen.map((b) => "replay" in b)).toEqual([true, true, true, false]);
+  expect(balls[0]).not.toHaveProperty("replay");
+});
 test("five per sliding ten seconds", () => {
   const times: number[] = [];
   for (let i = 0; i < 5; i++) expect(allow(times, i)).toBe(true);

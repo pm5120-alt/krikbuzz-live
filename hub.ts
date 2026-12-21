@@ -40,7 +40,8 @@ export function stream(since: number, send: (raw: string) => void) {
   let queue: Ball[] | null = [];
   function emit(b: Ball, raw?: string) {
     if (b.seq <= since) return;
-    send(raw ?? JSON.stringify(b));
+    // Replayed and queued balls should update scores without celebrations.
+    send(raw ?? JSON.stringify({ ...b, replay: true }));
     since = b.seq;
   }
   return {
