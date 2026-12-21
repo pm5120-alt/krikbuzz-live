@@ -1,7 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+// Replay and commentary unit tests only need in-memory delivery fixtures.
+vi.mock("../db", () => ({ query: vi.fn(), lock: vi.fn() }));
 import { stream } from "../hub";
 import { ask, refusal, allow, abusive } from "../ai";
-import { script, line, type Ball } from "../cricket";
+import { script, line, grounded, type Ball } from "../cricket";
 const balls = script()
   .slice(0, 8)
   .map((d, i) => ({ ...d, seq: i + 1 })) as Ball[];
@@ -40,4 +42,17 @@ test("commentary only permits known styles and delivery numbers", () => {
     }
     expect(line(b, 999)).toBeUndefined();
   }
+});
+test("AI commentary is rejected when it adds facts", () => {
+  for (const b of balls) expect(typeof line(b)).toBe("string");
+  const d = { ...balls[0], runs: 1, extras: 0, extra: "", wicket: "" };
+  const who = d.striker + " takes on " + d.bowler;
+  expect(grounded(d, who + " and picks up a single.")).toBe(true);
+  for (const claim of [
+    " for SIX!",
+    ", he is OUT!",
+    " to reach 50.",
+    " with a cover drive.",
+  ])
+    expect(grounded(d, who + claim)).toBe(false);
 });

@@ -168,6 +168,48 @@ export function line(d: Delivery, style = 0) {
     d.striker + " against " + d.bowler + ". " + detail,
   ][style];
 }
+// Accept an AI line only if it claims nothing beyond this delivery's data.
+export function grounded(d: Delivery, text: unknown): text is string {
+  if (typeof text !== "string" || text.length > 180 || text.includes("\n"))
+    return false;
+  if (!text.includes(d.striker) || !text.includes(d.bowler)) return false;
+  const rest = text
+    .replaceAll(d.striker, " ")
+    .replaceAll(d.bowler, " ")
+    .toLowerCase();
+  const has = (words: string) => new RegExp("\\b(" + words + ")\\b").test(rest);
+  const others = players
+    .flat()
+    .filter((p) => p !== d.striker && p !== d.bowler)
+    .flatMap((p) => p.toLowerCase().split(" "));
+  if (others.some(has)) return false;
+  if ((rest.match(/\d+/g) ?? []).some((n) => Number(n) !== d.runs))
+    return false;
+  // Facts the ball data does not contain: totals, shot types, field positions.
+  if (
+    has(
+      "hundred|fifty|half.century|century|milestone|record|partnership|target|win|wins|cover|covers|midwicket|point|square|slip|gully|keeper|long.on|long.off|mid.on|mid.off|fine.leg|drive|drives|pull|pulls|sweep|sweeps|yorker|bouncer|edge|edged|caught|stumped|lbw",
+    )
+  )
+    return false;
+  const counts = "one|two|three|four|five|six|seven|eight|nine|ten".split("|");
+  if (counts.some((word, i) => i + 1 !== d.runs && has(word))) return false;
+  if (has("fours") || has("sixes")) return false;
+  if (has("maximum") && d.runs !== 6) return false;
+  if (has("boundary") && d.runs !== 4 && d.runs !== 6) return false;
+  if (has("single") && d.runs !== 1) return false;
+  if (has("double|couple|brace") && d.runs !== 2) return false;
+  if (has("dot") && (d.runs || d.extras || d.wicket)) return false;
+  if (d.runs === 4 && !has("four|4")) return false;
+  if (d.runs === 6 && !has("six|6")) return false;
+  if (d.extra !== "wide" && has("wide")) return false;
+  if (d.extra !== "no-ball" && has("no.ball")) return false;
+  if (!d.extra.includes("bye") && has("bye|byes")) return false;
+  if (d.extra && !has(d.extra.replace(/[ -]/g, ".") + "s?")) return false;
+  if (!d.freeHit && has("free.hit")) return false;
+  const outWords = "out|wicket|bowled|gone|dismissed|departs";
+  return d.wicket ? has(outWords) : !has(outWords);
+}
 export function upcoming(d: Delivery, cycle: number) {
   if (d.over < 20) return { cycle, innings: d.innings, over: d.over + 1 };
   return {
