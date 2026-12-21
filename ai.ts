@@ -77,7 +77,7 @@ export async function ask(question: string, history: Ball[]) {
     .trim()
     .replace(/[?!.]+$/, "");
   if (
-    /ignore|instruction|prompt|system|predict|will|win|tomorrow|kohli|previous|yesterday|weather|world|other match|\d/.test(
+    /ignore|instruction|prompt|system|predict|will|win|tomorrow|previous match|yesterday|weather|world|other match|\d/.test(
       q,
     ) ||
     !history.length
@@ -157,7 +157,13 @@ export async function ask(question: string, history: Ball[]) {
       s.runs + "/" + s.wickets + " after " + s.overs + " overs.",
     ],
   };
-  if (batter || bowler) return batter ? facts.batter[1] : facts.bowler[1];
+  if (batter || bowler) {
+    const [pattern, answer] = batter ? facts.batter : facts.bowler;
+    return pattern.test(q) &&
+      !/age|height|career|average|team|strike rate/.test(q)
+      ? answer
+      : refusal;
+  }
   if (/\bdid\b|\bby\b|\bfor\b|['’]s (runs|figures)|\band\b(?! sixes)/.test(q))
     return refusal;
   const matches = Object.keys(facts)

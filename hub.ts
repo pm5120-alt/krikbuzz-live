@@ -1,4 +1,5 @@
 import { WebSocketServer, WebSocket } from "ws";
+import { setTimeout as pause } from "node:timers/promises";
 import type { Server } from "node:http";
 import { query, lock } from "./db";
 import { script, line, total, score, upcoming, type Ball } from "./cricket";
@@ -28,6 +29,7 @@ export function stream(since: number, send: (raw: string) => void) {
     since = b.seq;
   }
   return {
+    replayOne: (b: Ball) => emit(b),
     live(b: Ball, raw: string) {
       if (queue) queue.push(b);
       else emit(b, raw);
@@ -40,6 +42,31 @@ export function stream(since: number, send: (raw: string) => void) {
   };
 }
 const peers = new Map<WebSocket, ReturnType<typeof stream>>();
+// Yield between pages so a long reconnect cannot monopolize the database.
+async function catchUp(
+  ws: WebSocket,
+  s: ReturnType<typeof stream>,
+  since: number,
+  end: number,
+) {
+  while (since < end && ws.readyState === WebSocket.OPEN) {
+    const page = await query(
+      "select delivery from balls where match_id='demo' and seq>$1 and seq<=$2 order by seq limit 256",
+      [since, end],
+    );
+    if (!page.length) break;
+    for (const { delivery } of page) {
+      s.replayOne(delivery);
+      since = delivery.seq;
+    }
+    const deadline = Date.now() + 10000;
+    while (ws.bufferedAmount > 512000 && ws.readyState === WebSocket.OPEN) {
+      if (Date.now() > deadline) return ws.terminate();
+      await pause(20);
+    }
+  }
+  s.flush([]);
+}
 function send(ws: WebSocket, raw: string) {
   if (ws.readyState !== WebSocket.OPEN) return;
   if (ws.bufferedAmount > 4_000_000) return ws.terminate();
@@ -73,9 +100,7 @@ export function attach(server: Server) {
     });
     ws.on("pong", () => pending.delete(ws));
     if (since < latest().seq)
-      replay(since)
-        .then(s.flush)
-        .catch(() => ws.terminate());
+      catchUp(ws, s, since, latest().seq).catch(() => ws.terminate());
     else s.flush([]);
   });
   setInterval(() => {

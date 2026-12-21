@@ -2,6 +2,11 @@ import WebSocket from "ws";
 import assert from "node:assert/strict";
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const deadline = setTimeout(() => {
+  console.error("Load test timeout");
+  process.exit(1);
+}, 90000);
+deadline.unref();
 const samples: number[] = [];
 let offset = 0,
   best = Infinity;
@@ -47,6 +52,8 @@ async function until(check: () => boolean) {
   }
 }
 await until(() => clients.every((c) => c.open && c.last >= start + 1));
+const synchronized = await seq();
+await until(() => clients.every((c) => c.last >= synchronized));
 measuring = true;
 await pause(8000);
 const group = clients.slice(0, 10);

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
+import WebSocket from "ws";
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
 let token = "";
 async function api(path: string, body?: unknown, status = 200) {
@@ -17,6 +18,13 @@ async function api(path: string, body?: unknown, status = 200) {
   return data;
 }
 const path = "matches/demo/";
+const ws = new WebSocket(base.replace(/^http/, "ws") + "/ws?matchId=demo");
+const events: any[] = [];
+ws.on("message", (m) => events.push(JSON.parse(m.toString())));
+await new Promise<void>((resolve, reject) => {
+  ws.once("open", resolve);
+  ws.once("error", reject);
+});
 assert.deepEqual(await api("health"), { status: "ok" });
 await api(path + "chat", { text: "hello" }, 401);
 const login = {
@@ -50,7 +58,7 @@ await api(path + "predictions", pick);
 await api(path + "predictions", pick, 409);
 assert.ok(Array.isArray((await api(path + "leaderboard")).leaderboard));
 await api(path + "chat", { text: "you idiot" }, 422);
-await Promise.all(
+const sent = await Promise.all(
   Array.from({ length: 4 }, (_, i) =>
     api(path + "chat", {
       text: ["Nice over", "Good cricket", "What a match", "Great effort"][i],
@@ -58,6 +66,12 @@ await Promise.all(
   ),
 );
 await api(path + "chat", { text: "hello" }, 429);
+await new Promise((r) => setTimeout(r, 300));
+assert.ok(
+  sent.every((row) => events.some((e) => e.type === "chat" && e.id === row.id)),
+);
+assert.ok(!events.some((e) => e.type === "chat" && e.text === "you idiot"));
+ws.close();
 assert.match(
   (await api(path + "ask", { question: "Who is the top scorer?" })).answer,
   /leads with/,
@@ -66,7 +80,15 @@ assert.match(
   (await api(path + "ask", { question: "Who will win?" })).answer,
   /only answer/,
 );
-if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+if (
+  [
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:3111",
+    "https://krikbuzz-live-fbou.onrender.com",
+  ].includes(base) &&
+  process.env.ADMIN_EMAIL &&
+  process.env.ADMIN_PASSWORD
+) {
   token = (
     await api("auth/login", {
       email: process.env.ADMIN_EMAIL,

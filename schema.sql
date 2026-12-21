@@ -19,3 +19,5 @@ create table if not exists chat_messages(
  body text not null, created_at timestamptz default now()
 );
 create table if not exists styles(position integer primary key, style integer not null);
+create index if not exists balls_cycle on balls(cycle,innings,over_no);
+create index if not exists balls_seq on balls(seq);
