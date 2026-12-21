@@ -61,6 +61,28 @@ test("Gemini answers greetings and receives fresh match facts and previous turns
     vi.unstubAllGlobals();
   }
 });
+test("chatbot tries a second Gemini model when Helium is overloaded", async () => {
+  const fetcher = vi.fn(async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    if (body.model === "gemini-helium")
+      return new Response(null, { status: 503 });
+    expect(body.model).toBe("gemini-4-hydrogen");
+    return Response.json({
+      choices: [{ message: { content: "Hey, cricket fan!" } }],
+    });
+  });
+  vi.stubEnv("GEMINI_API_KEY", "test-key");
+  vi.stubEnv("GEMINI_MODEL", "gemini-helium");
+  vi.stubEnv("GEMINI_FALLBACK_MODEL", "gemini-4-hydrogen");
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    expect(await ask("hi", balls)).toBe("Hey, cricket fan!");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
 test("AI commentary is rejected when it adds facts", () => {
   for (const b of balls) expect(typeof line(b)).toBe("string");
   const d = { ...balls[0], runs: 1, extras: 0, extra: "", wicket: "" };

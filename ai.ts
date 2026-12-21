@@ -3,19 +3,28 @@ const env = process.env;
 export const enabled = !!(
   env.GROQ_API_KEY?.trim() || env.GEMINI_API_KEY?.trim()
 );
-export async function model(system: string, input: unknown, ms = 5000) {
-  for (const [key, url, model] of [
-    [
-      env.GEMINI_API_KEY?.trim(),
-      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-      env.GEMINI_MODEL?.trim() || "gemini-helium",
-    ],
-    [
-      env.GROQ_API_KEY?.trim(),
-      "https://api.groq.com/openai/v1/chat/completions",
-      env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
-    ],
-  ]) {
+export async function model(
+  system: string,
+  input: unknown,
+  ms = 5000,
+  geminiFallback = false,
+) {
+  const gemini = env.GEMINI_API_KEY?.trim();
+  const geminiUrl =
+    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+  const primary = env.GEMINI_MODEL?.trim() || "gemini-helium";
+  const secondary = env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-4-hydrogen";
+  const providers: [string | undefined, string, string][] = [
+    [gemini, geminiUrl, primary],
+  ];
+  if (geminiFallback && secondary !== primary)
+    providers.push([gemini, geminiUrl, secondary]);
+  providers.push([
+    env.GROQ_API_KEY?.trim(),
+    "https://api.groq.com/openai/v1/chat/completions",
+    env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
+  ]);
+  for (const [key, url, model] of providers) {
     if (!key) continue;
     try {
       const res = await fetch(url!, {
@@ -27,7 +36,11 @@ export async function model(system: string, input: unknown, ms = 5000) {
         },
         body: JSON.stringify({
           model,
-          ...(model === "gemini-helium" ? { reasoning_effort: "minimal" } : {}),
+          ...(model === "gemini-helium"
+            ? { reasoning_effort: "minimal" }
+            : model === "gemini-4-hydrogen"
+              ? { reasoning_effort: "low" }
+              : {}),
           messages: [
             {
               role: "system",
@@ -156,6 +169,7 @@ export async function ask(
       },
     },
     15000,
+    true,
   );
   if (answer) return answer.slice(0, 600);
   const fallback = fallbackAnswer(question, deliveries);
