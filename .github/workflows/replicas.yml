@@ -1,0 +1,41 @@
+name: Two-instance integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["hub.ts", "db.ts", "tests/replicas.ts", ".github/workflows/replicas.yml"]
+permissions:
+  contents: read
+jobs:
+  replicas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["127.0.0.1:6379:6379"]
+    env:
+      DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+      REDIS_URL: redis://127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Exercise two servers sharing the same match
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          psql "$DATABASE_URL" -c 'CREATE SCHEMA krik'
+          for port in 3211 3212; do
+            PORT="$port" npm start &
+            curl -fsS --retry 15 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$port/api/health"
+          done
+          node --import tsx tests/replicas.ts
