@@ -149,3 +149,16 @@ test("named player queries use recorded data and reject missing players", async 
   );
   expect(await ask("How many runs did Kohli score?", balls)).toBe(refusal);
 });
+
+test("live team and score questions work without a provider", async () => {
+  const current = await ask("score", balls);
+  expect(
+    await ask(
+      "Which team is batting and what is their total right now?",
+      balls,
+    ),
+  ).toBe(current);
+  expect(current).toContain("Mumbai Tides");
+  expect(await ask("How many runs in over 1?", balls)).toContain("over 1:");
+  expect(await ask("How many runs in over 19?", balls)).toBe(refusal);
+});

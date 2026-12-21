@@ -254,6 +254,45 @@ export async function ask(
     );
     if (player) return player[1];
   }
+  const teamQuestion =
+    /^(?:which team is batting|who(?: is|'s) batting)(?: (?:right )?now)?(?: and (?:what(?: is|'s) )?(?:the |their )?(?:current )?(?:total|score)(?: (?:right )?now)?)?$/;
+  if (teamQuestion.test(q)) return facts[current + "score"];
+  if (
+    /^(?:what(?:'s| is) |show |tell me )?(?:the )?(?:current |live |team |match )?(?:score|scorecard|total)(?: right now| now| so far)?$/.test(
+      q,
+    )
+  )
+    return facts[current + "score"];
+  if (/^(?:what(?:'s| is) )?(?:the )?(?:current )?(?:run rate|crr)$/.test(q))
+    return facts[current + "rate"];
+  if (
+    /^(?:what(?:'s| is) )?(?:the )?(?:current )?(?:partnership|stand)$/.test(q)
+  )
+    return facts[current + "stand"];
+  if (
+    /^(?:who (?:is|has) |what.s |what is )?(?:the )?(?:current )?(?:top scor(?:er|ing)|most runs|highest scor(?:er|ing))(?: and how many runs have they scored)?$/.test(
+      q,
+    )
+  )
+    return facts[current + "top"];
+  if (/^(?:what(?:'s| is) )?(?:the )?target$/.test(q))
+    return facts.target ?? "The first innings is still in progress.";
+  if (
+    /^(what do they need|how many runs are needed|required run rate|how many runs do they need)$/.test(
+      q,
+    )
+  )
+    return facts.chase ?? refusal;
+  if (/^(who (has|took) (the )?most wickets|best bowler)$/.test(q))
+    return facts[current + "wickets"];
+  if (
+    /^(how many )?(fours|sixes|boundaries|fours and sixes)( so far)?$/.test(q)
+  )
+    return facts[current + "boundaries"];
+  const overNumber = q.match(
+    /^(?:how many runs (?:were scored )?in |what happened in )?over (\d{1,2})$/,
+  );
+  if (overNumber) return facts[current + "over" + overNumber[1]] ?? refusal;
   // Resolve explicit player questions even while the provider is unavailable.
   const named = q.match(
     /^(?:how many runs (?:did|has) |what did )([a-z]+(?: [a-z]+)?) (?:score|scored|make)$/,
@@ -281,7 +320,7 @@ export async function ask(
       match: { currentInnings: last.innings, asOfSequence: last.seq, innings },
       facts,
     },
-    5500,
+    8500,
     true,
   );
   try {
@@ -313,19 +352,5 @@ export async function ask(
   if (greeting)
     return "Hey! " + facts[current + "score"] + " What would you like to know?";
 
-  if (
-    /^(who (is|has) |what.s |what is )?(the )?(current )?(top scor(er|ing)|most runs|highest scor(er|ing))$/.test(
-      q,
-    )
-  )
-    return facts[current + "top"];
-  if (/^(what.s |what is )?(the )?(current )?(score|total|scorecard)$/.test(q))
-    return facts[current + "score"];
-  if (
-    /^(target|what is the target|what do they need|how many runs are needed|required run rate)$/.test(
-      q,
-    )
-  )
-    return facts.chase ?? refusal;
   return refusal;
 }
