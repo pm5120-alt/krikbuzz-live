@@ -75,6 +75,37 @@ test("Gemini drives unexpected dialogue, conventional prompts and follow-ups wit
 test("provider downtime is explicit for casual conversation", async () => {
   expect(await ask("wtf?", balls)).toBe(unavailable);
 });
+test("a transient outage retries once and casual replies omit unsolicited scores", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "test");
+  vi.stubEnv("GEMINI_FALLBACK_MODEL", "gemini-helium");
+  const reply = "You asked for a tea-inspired nickname!";
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                mode: "chat",
+                reply,
+                facts: ["i1_top"],
+              }),
+            },
+          },
+        ],
+      }),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    expect(await ask("Why that nickname?", balls)).toBe(reply);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 test("Gemini answers greetings and receives fresh match facts and previous turns", async () => {
   const conversation = [
     { question: "Who is batting?", answer: "Kavi Rao is batting." },
