@@ -1,4 +1,4 @@
-const cacheName = "krik-shell-v2";
+const cacheName = "krik-shell-v3";
 async function refreshShell(cache) {
   const page = await fetch("/", { cache: "no-store" });
   if (!page.ok) return;
@@ -11,7 +11,12 @@ async function refreshShell(cache) {
     !html.includes('id="root"')
   )
     return;
-  const required = [...assets, "/manifest.webmanifest", "/ball.svg"];
+  const required = [
+    ...assets,
+    "/manifest.webmanifest",
+    "/ball.svg",
+    "/fonts/manrope-latin-wght-normal.woff2",
+  ];
   const missing = [];
   for (const path of required)
     if (!(await cache.match(path))) missing.push(path);
@@ -46,7 +51,11 @@ self.addEventListener("fetch", (event) => {
     event.waitUntil(cache.then(refreshShell).catch(() => {}));
   } else if (
     url.pathname.startsWith("/assets/") ||
-    ["/manifest.webmanifest", "/ball.svg"].includes(url.pathname)
+    [
+      "/manifest.webmanifest",
+      "/ball.svg",
+      "/fonts/manrope-latin-wght-normal.woff2",
+    ].includes(url.pathname)
   ) {
     event.respondWith(
       caches

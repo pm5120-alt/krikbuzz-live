@@ -25,7 +25,17 @@ try {
   await page.keyboard.type("OpenFan2026");
   await key("Enter");
   await page.getByText("Sign out").waitFor();
-  for (let i = 0; i < 4; i++) await key("Tab");
+  for (let i = 0; i < 7; i++) {
+    await key("Tab");
+    if (
+      await page
+        .getByRole("button", { name: "Ask", exact: true })
+        .and(page.locator("nav :focus"))
+        .count()
+    )
+      break;
+  }
+  await page.locator("nav :focus").filter({ hasText: "Ask" }).waitFor();
   await key("Enter");
   await page.locator(".layout>div .ask").waitFor();
   await key("Tab");
@@ -41,7 +51,10 @@ try {
   });
   await page.context().setOffline(true);
   await page.reload();
-  await page.locator(".connection-note").filter({ hasText: "Offline" }).waitFor();
+  await page
+    .locator(".connection-note")
+    .filter({ hasText: "Offline" })
+    .waitFor();
   await page.locator(".score").waitFor();
   await page.context().setOffline(false);
   await page.locator(".live:not(.paused)").waitFor();

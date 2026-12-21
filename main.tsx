@@ -13,6 +13,11 @@ import {
   ChevronDown,
   Mic,
   Activity,
+  Bell,
+  BellRing,
+  Check,
+  Medal,
+  ListOrdered,
 } from "lucide-react";
 import { useMatch, api } from "./live";
 import type { ConversationTurn } from "./ai";
@@ -140,9 +145,30 @@ function App() {
   }
   const dialog = useRef<HTMLDialogElement>(null);
   const conversationLog = useRef<HTMLDivElement>(null);
+  const scorePanel = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const loaded = balls.length > 0;
+  useEffect(() => {
+    if (!loaded || !scorePanel.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setCompact(entry.boundingClientRect.bottom <= 33);
+      },
+      { rootMargin: "-32px 0px 0px 0px" },
+    );
+    observer.observe(scorePanel.current);
+    return () => observer.disconnect();
+  }, [loaded]);
   useEffect(() => {
     const log = conversationLog.current;
-    if (log) log.scrollTop = log.scrollHeight;
+    if (log) {
+      log.scrollTop = log.scrollHeight;
+      if (
+        tab === 3 &&
+        log.getBoundingClientRect().bottom + 85 > window.innerHeight
+      )
+        log.closest("section")?.scrollIntoView({ block: "nearest" });
+    }
   }, [conversation, tab]);
   function go(i: number) {
     select(i);
@@ -193,9 +219,9 @@ function App() {
         <ChartNoAxesColumn /> Predict the over
       </h2>
       <small>
-        INNINGS {next.innings} · OVER {next.over}
+        Innings {next.innings} · Over {next.over}
       </small>
-      <h3>How many runs next over?</h3>
+      <h3>How many runs will they score?</h3>
       <div className="options">
         {buckets.map((k) => (
           <button
@@ -209,6 +235,7 @@ function App() {
               })
             }
           >
+            {saved === k && <Check size={16} />}
             {k.replace("-", "–")}
           </button>
         ))}
@@ -216,7 +243,7 @@ function App() {
       <p role="status">
         {saved
           ? "Your pick is in. Results after the over."
-          : "Pick before the first delivery. Exact +10 · Adjacent +3"}
+          : "Exact pick +10 pts · Adjacent bucket +3 pts"}
       </p>
       {tab === 1 && notice}
     </section>
@@ -332,7 +359,9 @@ function App() {
       <h2>
         <Sparkles /> Ask the match
       </h2>
-      <p>Chat with Gemini about the live match.</p>
+      {!conversation.length && (
+        <p>Ask Gemini about players, scores or the last over.</p>
+      )}
       <div className="chips">
         {[
           "Who is the top scorer?",
@@ -355,7 +384,10 @@ function App() {
           {conversation.map((turn, i) => (
             <div key={i} className="ask-turn">
               <p className="ask-question">{turn.question}</p>
-              <blockquote>{turn.answer}</blockquote>
+              <blockquote>
+                <Sparkles size={17} aria-hidden="true" />
+                <span>{turn.answer}</span>
+              </blockquote>
             </div>
           ))}
         </div>
@@ -398,17 +430,26 @@ function App() {
     </section>
   );
   const ranks = (
-    <section className="card">
+    <section className="card ranks">
       <h2>
         <Trophy /> Leaderboard
       </h2>
       {!leaderboard.length ? (
-        <p>Standings appear after the first scored pick.</p>
+        <div className="empty">
+          <Medal size={28} />
+          <p>Standings appear after the first scored pick.</p>
+        </div>
       ) : (
         leaderboard.map((r, i) => (
-          <div className="row" key={r.id}>
+          <div
+            className={"row" + (session?.user.id === r.id ? " mine" : "")}
+            key={r.id}
+          >
             <b>{i + 1}</b>
-            <strong>{r.name}</strong>
+            <strong>
+              {r.name}
+              {session?.user.id === r.id ? " (you)" : ""}
+            </strong>
             <span>{r.points} pts</span>
           </div>
         ))
@@ -421,7 +462,7 @@ function App() {
         <div className="wrap">
           <div className="brand">
             <i />
-            krikbuzz <em>LIVE</em>
+            krik<span>buzz</span>
           </div>
           <button
             className="login"
@@ -444,7 +485,22 @@ function App() {
       <main className="wrap">
         <div className="title">
           <h1>Match centre</h1>
-          <span>Demo match · T20</span>
+          <span className="format">T20 demo</span>{" "}
+          {pushSupported && (
+            <button
+              className="alert-toggle"
+              aria-pressed={alerts}
+              disabled={alertBusy}
+              onClick={toggleAlerts}
+            >
+              {alerts ? <BellRing size={16} /> : <Bell size={16} />}
+              {alertBusy
+                ? "Updating alerts…"
+                : alerts
+                  ? "Wicket alerts on · Turn off"
+                  : "Get wicket alerts"}
+            </button>
+          )}
         </div>
         {status !== "Live" && (
           <p role="status" className="connection-note">
@@ -453,12 +509,13 @@ function App() {
               : "Showing the last saved score while we reconnect…"}
           </p>
         )}
-        <div className="stick">
+        <div className="stick" ref={scorePanel}>
           <section className="hero">
             <Stadium />
             <div className="meta">
               <span className={"live " + (status === "Live" ? "" : "paused")}>
-                ● {status}
+                <i />
+                {status}
               </span>{" "}
               <span>{ix ? "2nd" : "1st"} innings</span>
             </div>
@@ -466,6 +523,7 @@ function App() {
               <div className="team">
                 <Crest team={ix} />
                 <b>{teams[ix]}</b>
+                <small>Batting</small>
               </div>
               <div className="score" aria-live="polite" aria-atomic="true">
                 <strong>
@@ -479,6 +537,7 @@ function App() {
               <div className="team">
                 <Crest team={1 - ix} />
                 <b>{teams[1 - ix]}</b>
+                <small>Bowling</small>
               </div>
             </div>
             <div className="rates">
@@ -493,7 +552,9 @@ function App() {
                       (first.runs + 1 - s.runs) +
                       " from " +
                       (120 - s.balls)
-                : "Mumbai batting"}{" "}
+                : "Partnership " +
+                  s.stand +
+                  (s.stand === 1 ? " run" : " runs")}{" "}
               <span>·</span> CRR {s.rate}
               {ix ? " · Target " + (first.runs + 1) : ""}
             </div>
@@ -518,39 +579,34 @@ function App() {
             </div>
             <b>{over.reduce((n, d) => n + total(d), 0)} runs</b>
           </div>
-          <nav aria-label="Match views">
-            {tabs.map((t, i) => {
-              const Icon = icons[i];
-              return (
-                <button key={t} aria-pressed={tab === i} onClick={() => go(i)}>
-                  <Icon size={18} />
-                  {t}
-                </button>
-              );
-            })}
-          </nav>
         </div>
+        <nav aria-label="Match views">
+          {compact && (
+            <div className="mini" aria-hidden="true">
+              <b>
+                {teams[ix]} · {s.runs}/{s.wickets}
+              </b>{" "}
+              {s.overs} ov <span>{status}</span>
+            </div>
+          )}
+          {tabs.map((t, i) => {
+            const Icon = icons[i];
+            return (
+              <button key={t} aria-pressed={tab === i} onClick={() => go(i)}>
+                <Icon size={18} />
+                {t}
+              </button>
+            );
+          })}
+        </nav>
         <div className="layout">
           <div>
             {tab === 0 ? (
               <>
-                {pushSupported && (
-                  <button
-                    className="alert-toggle"
-                    aria-pressed={alerts}
-                    disabled={alertBusy}
-                    onClick={toggleAlerts}
-                  >
-                    {alertBusy
-                      ? "Updating alerts…"
-                      : alerts
-                        ? "Wicket alerts on · Turn off"
-                        : "Get wicket alerts"}
-                  </button>
-                )}
                 {recap && (
                   <details className="card recap">
                     <summary>
+                      <Sparkles size={18} />
                       {recap.cycle !== b.cycle ? "Previous match · " : ""}
                       {teams[recap.innings - 1]} · {recap.runs}/{recap.wickets}{" "}
                       · Highlights <ChevronDown size={18} />
@@ -562,9 +618,10 @@ function App() {
                     </ul>
                   </details>
                 )}
-                <details className="card">
+                <details className="card scorecard">
                   <summary>
-                    Scorecard <ChevronDown size={18} />
+                    <ListOrdered size={18} /> Scorecard{" "}
+                    <ChevronDown size={18} />
                   </summary>
                   {[1, 2].slice(0, b.innings).map((i) => {
                     const sc = score(balls.filter((d) => d.innings === i));
@@ -598,7 +655,18 @@ function App() {
                     <Activity /> Ball by ball <small>Newest first</small>
                   </h2>
                   {[...ds].reverse().map((d) => (
-                    <article key={d.seq}>
+                    <article
+                      key={d.seq}
+                      className={
+                        d.wicket
+                          ? "wicket"
+                          : d.runs === 6
+                            ? "maximum"
+                            : d.runs === 4
+                              ? "boundary"
+                              : ""
+                      }
+                    >
                       <time>
                         {d.over - 1}.{d.ball}
                       </time>
@@ -625,7 +693,7 @@ function App() {
             ) : tab === 1 ? (
               prediction
             ) : tab === 2 ? (
-              <section className="card">
+              <section className="card chat">
                 <h2>
                   <MessagesSquare /> Fan chat
                 </h2>
@@ -653,6 +721,9 @@ function App() {
                 ) : (
                   [...chat].reverse().map((c) => (
                     <article key={c.id}>
+                      <span className="avatar" aria-hidden="true">
+                        {Array.from(c.name)[0].toUpperCase()}
+                      </span>
                       <div>
                         <b>{c.name}</b>
                         <p>{c.text}</p>
