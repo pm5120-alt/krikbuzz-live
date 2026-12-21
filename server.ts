@@ -19,7 +19,7 @@ import {
   tick,
 } from "./hub";
 import { buckets, score, teams } from "./cricket";
-import { allow, blocked, ask, abusive } from "./ai";
+import { allow, blocked, ask, abusive, unavailable } from "./ai";
 const env = process.env;
 if (env.RENDER && !env.JWT_SECRET) throw Error("JWT_SECRET required");
 const key = env.JWT_SECRET || randomBytes(32).toString("hex");
@@ -223,7 +223,8 @@ api.post("/ask", async (req, res) => {
   askLimits.set(id, times);
   if (!allow(times, Date.now()))
     throw new Problem(429, "Slow down. Five questions per ten seconds.");
-  res.json({ answer: await ask(question, history, conversation) });
+  const answer = await ask(question, history, conversation);
+  res.json(answer === unavailable ? { answer, retryable: true } : { answer });
 });
 app.use(express.static("dist"));
 app.use((_, res) =>

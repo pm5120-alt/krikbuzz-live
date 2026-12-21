@@ -75,6 +75,42 @@ test("Gemini drives unexpected dialogue, conventional prompts and follow-ups wit
 test("provider downtime is explicit for casual conversation", async () => {
   expect(await ask("wtf?", balls)).toBe(unavailable);
 });
+test("Hinglish banter regenerates insults and a timed out follow-up gets a fresh signal", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "test");
+  vi.stubEnv("GEMINI_FALLBACK_MODEL", "gemini-helium");
+  const chat = (reply: string) =>
+    Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({ mode: "chat", reply, facts: [] }),
+          },
+        },
+      ],
+    });
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(chat("Abe saale, chill kar!"))
+    .mockResolvedValueOnce(chat("Arre, sab badhiya?"))
+    .mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"))
+    .mockResolvedValueOnce(chat("Kya baat hai!"));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const question = "kya re bhutnike";
+    const answer = await ask(question, balls);
+    expect(answer).toBe("Arre, sab badhiya?");
+    expect(await ask("waah", balls, [{ question, answer }])).toBe(
+      "Kya baat hai!",
+    );
+    expect(fetcher.mock.calls[2][1].signal).not.toBe(
+      fetcher.mock.calls[3][1].signal,
+    );
+    expect(fetcher.mock.calls[2][1].body).toBe(fetcher.mock.calls[3][1].body);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
 test("a transient outage retries once and casual replies omit unsolicited scores", async () => {
   vi.stubEnv("GEMINI_API_KEY", "test");
   vi.stubEnv("GEMINI_FALLBACK_MODEL", "gemini-helium");

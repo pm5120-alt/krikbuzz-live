@@ -235,6 +235,12 @@ function App() {
       "ask",
       { question: q, conversation: conversation.slice(-4) },
       (r) => {
+        if (r.retryable) {
+          warn(
+            "Gemini is busy. Your question is saved here. Tap send to retry.",
+          );
+          return;
+        }
         setConversation((previous) =>
           [...previous, { question: q, answer: r.answer }].slice(-12),
         );
