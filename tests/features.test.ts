@@ -42,7 +42,7 @@ test("Gemini drives unexpected dialogue, conventional prompts and follow-ups wit
       [],
     ],
     ["Who is the top scorer?", "Here’s the leader.", ["i1_top"]],
-    ["and how many boundaries did he hit?", "", ["i1_boundariesBy0"]],
+    ["and how many boundaries did he hit?", "", ["i1_boundariesBy_Jay_Roy"]],
   ] as const;
   const calls: any[] = [];
   vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
@@ -242,6 +242,46 @@ test("only verified match facts can reach the answer", async () => {
     expect(await ask("Who will win?", balls)).toBe(
       "I can’t predict the result.",
     );
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a changed batting leader cannot hijack a follow-up and failed score lookups recover", async () => {
+  const question = "Who is their top scorer?";
+  const answer = await ask("top scorer", balls);
+  const live = [
+    ...balls,
+    {
+      ...balls[7],
+      striker: "Kavi Rao",
+      nonStriker: "Jay Roy",
+      runs: 6,
+      seq: 9,
+    },
+  ];
+  vi.stubEnv("GEMINI_API_KEY", "test");
+  let content = JSON.stringify({
+    mode: "match",
+    reply: "",
+    facts: ["i1_bat_Kavi_Rao"],
+  });
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ choices: [{ message: { content } }] }),
+  );
+  try {
+    expect(
+      await ask("How many balls has he faced?", live, [{ question, answer }]),
+    ).toContain("Jay Roy has 4 runs off 3 balls");
+    content = JSON.stringify({
+      mode: "match",
+      reply: "",
+      facts: ["unknown_score"],
+    });
+    expect(
+      await ask("What's the batting team and current score?", live),
+    ).toContain("Mumbai Tides are 13/1");
   } finally {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
