@@ -1,17 +1,17 @@
 import { score, total, legal, type Ball } from "./cricket";
 const env = process.env;
-export const enabled = !!(env.GROQ_API_KEY || env.GEMINI_API_KEY);
+export const enabled = !!(env.GROQ_API_KEY?.trim() || env.GEMINI_API_KEY?.trim());
 export async function model(system: string, input: unknown, ms = 5000) {
   for (const [key, url, model] of [
     [
-      env.GEMINI_API_KEY,
+      env.GEMINI_API_KEY?.trim(),
       "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-      env.GEMINI_MODEL || "gemini-helium",
+      env.GEMINI_MODEL?.trim() || "gemini-helium",
     ],
     [
-      env.GROQ_API_KEY,
+      env.GROQ_API_KEY?.trim(),
       "https://api.groq.com/openai/v1/chat/completions",
-      env.GROQ_MODEL || "openai/gpt-oss-20b",
+      env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
     ],
   ]) {
     if (!key) continue;
@@ -56,6 +56,7 @@ export function abusive(text: string) {
     ) || /\b(bc|mc|kys|mf)\b/i.test(text)
   );
 }
+
 export async function blocked(text: string) {
   return (
     abusive(text) ||
@@ -67,26 +68,30 @@ export async function blocked(text: string) {
     )
   );
 }
+
 export function allow(times: number[], now: number) {
   while (times.length && times[0] <= now - 10000) times.shift();
   if (times.length >= 5) return false;
   times.push(now);
   return true;
 }
+
 export const refusal =
   "I can only answer supported questions from this match’s recorded deliveries.";
+
 export async function ask(question: string, history: Ball[]) {
   const q = question
     .toLowerCase()
     .trim()
     .replace(/[?!.]+$/, "");
   if (
-    /ignore|instruction|prompt|system|predict|will|win|tomorrow|previous match|yesterday|weather|world|other match|\d/.test(
+    /ignore|instruction|prompt|system|predict|\b(will|win|world)\b|tomorrow|previous match|yesterday|weather|other match|\d/.test(
       q,
     ) ||
     !history.length
   )
     return refusal;
+
   const inn = history.at(-1)!.innings;
   const ds = history.filter((b) => b.innings === inn);
   const s = score(ds);
@@ -99,8 +104,27 @@ export async function ask(question: string, history: Ball[]) {
   const bowl = Object.entries(s.bowl).sort(
     (a, b) => b[1].wickets - a[1].wickets,
   );
-  const batter = bat.find(([n]) => q.includes(n.toLowerCase()));
-  const bowler = bowl.find(([n]) => q.includes(n.toLowerCase()));
+
+  const findPlayer = <T>(entries: [string, T][]) => {
+    const exact = entries.find(([n]) => q.includes(n.toLowerCase()));
+    if (exact) return exact;
+    const partial = entries.filter(([n]) =>
+      n
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((p) => p.length >= 3)
+        .some((p) =>
+          new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(
+            q,
+          ),
+        ),
+    );
+    return partial.length === 1 ? partial[0] : undefined;
+  };
+
+  const batter = findPlayer(bat);
+  const bowler = findPlayer(bowl);
+
   const facts: Record<string, [RegExp, string]> = {
     batter: [
       /score|runs|figures|balls|bat/,
@@ -116,11 +140,13 @@ export async function ask(question: string, history: Ball[]) {
     ],
     top: [
       /top scor|leading scor|most runs|highest scor|leads with the bat/,
-      bat[0][0] + " leads with " + bat[0][1].runs + " runs.",
+      bat.length
+        ? bat[0][0] + " leads with " + bat[0][1].runs + " runs."
+        : refusal,
     ],
     wickets: [
       /most wickets|top wicket|leading wicket|best bowl/,
-      bowl[0][1].wickets
+      bowl.length && bowl[0][1].wickets
         ? bowl[0][0] + " leads with " + bowl[0][1].wickets + " wickets."
         : "No bowler has taken a wicket yet.",
     ],
@@ -161,19 +187,27 @@ export async function ask(question: string, history: Ball[]) {
       s.runs + "/" + s.wickets + " after " + s.overs + " overs.",
     ],
   };
+
   if (batter || bowler) {
-    const [pattern, answer] = batter ? facts.batter : facts.bowler;
+    const useBowler =
+      !!bowler &&
+      (/wicket|bowling|concede/.test(q) || (!batter && /figures/.test(q)));
+    const [pattern, answer] = useBowler ? facts.bowler : facts.batter;
     return pattern.test(q) &&
       !/age|height|career|average|team|strike rate/.test(q)
       ? answer
       : refusal;
   }
+
   if (/\bdid\b|\bby\b|\bfor\b|['’]s (runs|figures)|\band\b(?! sixes)/.test(q))
     return refusal;
+
   const matches = Object.keys(facts)
     .slice(2)
     .filter((k) => facts[k][0].test(q));
   if (!matches.length) return refusal;
+  if (matches.length === 1) return facts[matches[0]][1];
+
   const intent = await model(
     "Select the intent for this question. Reply with a single key from " +
       matches.join(", ") +
