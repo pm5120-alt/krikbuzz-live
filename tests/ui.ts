@@ -1,0 +1,47 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({ channel: "chrome" });
+try {
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", (e) => console.error(e.message));
+  await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000");
+  await page.locator(".live:not(.paused)").waitFor();
+  await page.screenshot({ path: ".local/mobile.png" });
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= 360),
+  );
+  const key = (k: string) => page.keyboard.press(k);
+  await key("Tab");
+  await key("Enter");
+  await page.locator("dialog[open]").waitFor();
+  await key("Tab");
+  await page.keyboard.type("fan@krikbuzz.example");
+  await key("Tab");
+  await page.keyboard.type("OpenFan2026");
+  await key("Enter");
+  await page.getByText("Sign out").waitFor();
+  for (let i = 0; i < 4; i++) await key("Tab");
+  await key("Enter");
+  await page.locator(".layout>div .ask").waitFor();
+  await key("Tab");
+  await key("Tab");
+  await key("Enter");
+  await page.locator("blockquote").waitFor();
+  console.log("keyboard answer", await page.locator("blockquote").innerText());
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole("button", { name: "Feed" }).click();
+  await page.screenshot({ path: ".local/desktop.png" });
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByText(/Offline/).waitFor();
+  await page.locator(".score").waitFor();
+  await page.context().setOffline(false);
+  await page.locator(".live:not(.paused)").waitFor();
+  console.log("Offline scorecard and recovery passed");
+} finally {
+  await browser.close();
+}

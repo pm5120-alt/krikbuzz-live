@@ -1,0 +1,130 @@
+import { useState, useEffect } from "react";
+import type { Ball } from "./cricket";
+export interface Rank {
+  id: number;
+  name: string;
+  points: number;
+  played: number;
+}
+export interface Message {
+  id: number;
+  name: string;
+  text: string;
+}
+type State = { balls: Ball[]; chat: Message[]; leaderboard: Rank[] };
+export async function api(path: string, body?: unknown) {
+  const session = JSON.parse(localStorage.session || "null");
+  const response = await fetch(
+    "/api/" + (path.startsWith("auth/") ? path : "matches/demo/" + path),
+    {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + session?.token,
+      },
+      method: body ? "POST" : "GET",
+      body: JSON.stringify(body),
+    },
+  );
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error?.message || "Request failed.");
+  return data;
+}
+export function useMatch() {
+  const [state, set] = useState<State>({
+    balls: JSON.parse(localStorage.balls || "[]"),
+    chat: [],
+    leaderboard: [],
+  });
+  const [status, show] = useState(navigator.onLine ? "Connecting" : "Offline");
+  useEffect(() => {
+    let seq = state.balls.at(-1)?.seq || 0,
+      stop = false,
+      ws: WebSocket | undefined,
+      timer: number,
+      tries = 0;
+    function received(b: Ball) {
+      if (b.seq <= seq) return;
+      if (b.seq !== seq + 1) throw Error("Gap");
+      seq = b.seq;
+      set((s) => ({
+        ...s,
+        balls: s.balls.at(-1)?.cycle === b.cycle ? [...s.balls, b] : [b],
+      }));
+    }
+    function retry() {
+      if (stop) return;
+      show(navigator.onLine ? "Reconnecting" : "Offline");
+      clearTimeout(timer);
+      timer = window.setTimeout(
+        connect,
+        Math.min(10000, 500 * 2 ** tries++) + Math.random() * 350,
+      );
+    }
+    async function connect() {
+      try {
+        const snapshot: State = await api("snapshot");
+        if (stop) return;
+        const end = snapshot.balls.at(-1)!.seq;
+        if (seq && seq < end && end - seq < 1000) {
+          const { balls } = await api("balls?since=" + seq);
+          if (stop) return;
+          for (const b of balls) received(b);
+          set((s) => ({ ...snapshot, balls: s.balls }));
+        } else {
+          set(snapshot);
+          seq = end;
+        }
+        const socket = new WebSocket(
+          location.origin.replace(/^http/, "ws") +
+            "/ws?matchId=demo&since=" +
+            seq,
+        );
+        ws = socket;
+        socket.onopen = () => {
+          show("Live");
+          tries = 0;
+        };
+        socket.onclose = retry;
+        socket.onmessage = (e) => {
+          const b = JSON.parse(e.data);
+          if (b.type === "ball") {
+            try {
+              received(b);
+            } catch {
+              socket.close();
+            }
+          }
+          if (b.type === "commentary")
+            set((s) => ({
+              ...s,
+              balls: s.balls.map((d) =>
+                d.seq === b.seq ? { ...d, commentary: b.commentary } : d,
+              ),
+            }));
+          if (b.type === "leaderboard")
+            set((s) => ({ ...s, leaderboard: b.leaderboard }));
+          if (b.type === "chat")
+            set((s) => ({ ...s, chat: [...s.chat, b].slice(-40) }));
+        };
+      } catch {
+        retry();
+      }
+    }
+    function offline() {
+      show("Offline");
+      ws?.close();
+    }
+    window.addEventListener("offline", offline);
+    void connect();
+    return () => {
+      stop = true;
+      ws?.close();
+      clearTimeout(timer);
+      window.removeEventListener("offline", offline);
+    };
+  }, []);
+  useEffect(() => {
+    if (state.balls.length) localStorage.balls = JSON.stringify(state.balls);
+  }, [state.balls]);
+  return { ...state, status };
+}

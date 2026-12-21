@@ -8,7 +8,9 @@
     "test": "vitest run",
     "check": "tsc --noEmit",
     "contract": "tsx tests/contract.ts",
-    "loadtest": "tsx tests/load.ts"
+    "loadtest": "tsx tests/load.ts",
+    "loop": "tsx tests/loop.ts",
+    "ui": "tsx tests/ui.ts"
   },
   "type": "module",
   "dependencies": {
