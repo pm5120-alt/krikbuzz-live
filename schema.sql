@@ -1,4 +1,3 @@
-create schema if not exists krik;
 set search_path to krik;
 create table if not exists users(
  id serial primary key, email text unique not null, name text not null,
