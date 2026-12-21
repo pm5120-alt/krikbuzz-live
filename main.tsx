@@ -13,6 +13,7 @@ import {
   ChevronDown,
   Mic,
   Activity,
+  Crosshair,
   Bell,
   BellRing,
   Check,
@@ -57,6 +58,121 @@ function Dot({ b }: { b: Ball }) {
     </span>
   );
 }
+function OverChart({ balls }: { balls: Ball[] }) {
+  const latest = balls.at(-1)!.over;
+  const [selected, select] = useState<number | null>(null);
+  const liveBar = useRef<HTMLButtonElement>(null);
+  const chart = useRef<HTMLDivElement>(null);
+  const overs = Array.from({ length: 20 }, (_, i) => {
+    const deliveries = balls.filter((ball) => ball.over === i + 1);
+    const runs = deliveries.reduce((sum, d) => sum + total(d), 0);
+    return {
+      number: i + 1,
+      runs,
+      wickets: deliveries.filter((d) => d.wicket).length,
+      deliveries,
+    };
+  });
+  const peak = Math.max(12, ...overs.map((o) => o.runs));
+  const active = overs[(selected ?? latest) - 1];
+  useEffect(() => {
+    const root = chart.current,
+      bar = liveBar.current;
+    if (!root || !bar || selected) return;
+    function follow(root: HTMLDivElement, bar: HTMLButtonElement) {
+      root.scrollLeft = Math.max(
+        0,
+        bar.offsetLeft + bar.offsetWidth * 2 - root.clientWidth,
+      );
+    }
+    follow(root, bar);
+    const observer = new ResizeObserver(() => follow(root, bar));
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [latest, selected]);
+  return (
+    <section className="card momentum">
+      <h2>
+        <ChartNoAxesColumn /> Runs per over
+        <small>
+          <i /> Wicket
+        </small>
+      </h2>
+      <div
+        ref={chart}
+        className="bars"
+        role="group"
+        aria-label="Select an over to inspect"
+      >
+        {overs.map((o) => (
+          <button
+            key={o.number}
+            ref={o.number === latest ? liveBar : null}
+            disabled={o.number > latest}
+            aria-label={
+              o.number > latest
+                ? "Over " + o.number + " pending"
+                : "Over " +
+                  o.number +
+                  ", " +
+                  o.runs +
+                  " runs, " +
+                  o.wickets +
+                  " wickets"
+            }
+            aria-pressed={o.number === active.number}
+            onClick={() =>
+              select(
+                selected === o.number || o.number === latest ? null : o.number,
+              )
+            }
+          >
+            <span
+              className="bar"
+              style={{
+                height:
+                  o.number > latest
+                    ? 4
+                    : Math.max(5, Math.round((o.runs / peak) * 62)),
+              }}
+            >
+              {o.number <= latest && <b>{o.runs}</b>}
+              {o.wickets > 0 && <i />}
+            </span>
+            <span>{o.number}</span>
+          </button>
+        ))}
+      </div>
+      <div className="over-readout" aria-live="polite">
+        <b>Over {active.number}</b>
+        {selected ? (
+          <>
+            <span>
+              {active.runs} runs · {active.wickets}{" "}
+              {active.wickets === 1 ? "wicket" : "wickets"}
+            </span>
+            <button onClick={() => select(null)}>
+              Latest <ArrowRight size={14} />
+            </button>
+          </>
+        ) : (
+          <span>
+            {active.runs} {active.runs === 1 ? "run" : "runs"} ·{" "}
+            {active.wickets} {active.wickets === 1 ? "wicket" : "wickets"}
+          </span>
+        )}
+      </div>
+      {selected && (
+        <div className="past-balls">
+          {active.deliveries.map((d) => (
+            <Dot key={d.seq} b={d} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function App() {
   const { balls, chat, leaderboard, status, recap } = useMatch();
   const [tab, select] = useState(0),
@@ -213,10 +329,11 @@ function App() {
       {error}
     </p>
   );
+  const overRuns = over.reduce((n, d) => n + total(d), 0);
   const prediction = (
     <section className="card prediction">
       <h2>
-        <ChartNoAxesColumn /> Predict the over
+        <Crosshair /> Predict the over
       </h2>
       <small>
         Innings {next.innings} · Over {next.over}
@@ -511,7 +628,7 @@ function App() {
         )}
         <div className="stick" ref={scorePanel}>
           <section className="hero">
-            <Stadium />
+            <Stadium innings={b.innings} />
             <div className="meta">
               <span className={"live " + (status === "Live" ? "" : "paused")}>
                 <i />
@@ -526,7 +643,7 @@ function App() {
                 <small>Batting</small>
               </div>
               <div className="score" aria-live="polite" aria-atomic="true">
-                <strong>
+                <strong key={b.seq}>
                   {s.runs}
                   <span>/{s.wickets}</span>
                 </strong>
@@ -577,7 +694,9 @@ function App() {
                 ),
               )}
             </div>
-            <b>{over.reduce((n, d) => n + total(d), 0)} runs</b>
+            <b>
+              {overRuns} {overRuns === 1 ? "run" : "runs"}
+            </b>
           </div>
         </div>
         <nav aria-label="Match views">
@@ -603,53 +722,59 @@ function App() {
           <div>
             {tab === 0 ? (
               <>
-                {recap && (
-                  <details className="card recap">
+                <OverChart key={b.cycle + "-" + b.innings} balls={ds} />
+                <div className="match-tools">
+                  {recap && (
+                    <details className="card recap">
+                      <summary>
+                        <Sparkles size={18} />
+                        Highlights <ChevronDown size={18} />
+                      </summary>
+                      <h3>
+                        {recap.cycle !== b.cycle ? "Previous match · " : ""}
+                        {teams[recap.innings - 1]} · {recap.runs}/
+                        {recap.wickets}
+                      </h3>
+                      <ul>
+                        {recap.highlights.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  <details className="card scorecard">
                     <summary>
-                      <Sparkles size={18} />
-                      {recap.cycle !== b.cycle ? "Previous match · " : ""}
-                      {teams[recap.innings - 1]} · {recap.runs}/{recap.wickets}{" "}
-                      · Highlights <ChevronDown size={18} />
+                      <ListOrdered size={18} /> Scorecard{" "}
+                      <ChevronDown size={18} />
                     </summary>
-                    <ul>
-                      {recap.highlights.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
+                    {[1, 2].slice(0, b.innings).map((i) => {
+                      const sc = score(balls.filter((d) => d.innings === i));
+                      return (
+                        <div key={i}>
+                          <h3>
+                            {teams[i - 1]} · {sc.runs}/{sc.wickets} ({sc.overs})
+                          </h3>
+                          {Object.entries(sc.bat).map(([name, r]) => (
+                            <div key={name} className="row">
+                              <strong>
+                                {name}
+                                {r.out ? "" : " *"}
+                              </strong>
+                              {r.runs} ({r.balls})
+                            </div>
+                          ))}
+                          <h3>Bowling</h3>
+                          {Object.entries(sc.bowl).map(([name, r]) => (
+                            <div key={name} className="row">
+                              <strong>{name}</strong>
+                              {overs(r.balls)} ov · {r.wickets}/{r.runs}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })}
                   </details>
-                )}
-                <details className="card scorecard">
-                  <summary>
-                    <ListOrdered size={18} /> Scorecard{" "}
-                    <ChevronDown size={18} />
-                  </summary>
-                  {[1, 2].slice(0, b.innings).map((i) => {
-                    const sc = score(balls.filter((d) => d.innings === i));
-                    return (
-                      <div key={i}>
-                        <h3>
-                          {teams[i - 1]} · {sc.runs}/{sc.wickets} ({sc.overs})
-                        </h3>
-                        {Object.entries(sc.bat).map(([name, r]) => (
-                          <div key={name} className="row">
-                            <strong>
-                              {name}
-                              {r.out ? "" : " *"}
-                            </strong>
-                            {r.runs} ({r.balls})
-                          </div>
-                        ))}
-                        <h3>Bowling</h3>
-                        {Object.entries(sc.bowl).map(([name, r]) => (
-                          <div key={name} className="row">
-                            <strong>{name}</strong>
-                            {overs(r.balls)} ov · {r.wickets}/{r.runs}
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </details>
+                </div>
                 <section className="card feed">
                   <h2>
                     <Activity /> Ball by ball <small>Newest first</small>

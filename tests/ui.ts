@@ -45,6 +45,18 @@ try {
   console.log("keyboard answer", await page.locator("blockquote").innerText());
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: "Feed" }).click();
+  const bars = page.locator(".bars button");
+  assert.equal(await bars.count(), 20);
+  await page
+    .locator(".art")
+    .evaluate((image: HTMLImageElement) => image.decode());
+  if (await bars.nth(1).isEnabled()) {
+    await bars.first().click();
+    await page.locator(".past-balls .dot").first().waitFor();
+    assert.ok((await page.locator(".past-balls .dot").count()) >= 6);
+    await page.getByRole("button", { name: "Latest", exact: true }).click();
+    await page.locator(".past-balls").waitFor({ state: "hidden" });
+  }
   await page.screenshot({ path: ".local/desktop.png" });
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
