@@ -284,7 +284,11 @@ export async function ask(
   const q = question
     .trim()
     .toLowerCase()
-    .replace(/[?!.]+$/, "");
+    .replace(/[?!.]+$/, "")
+    .replace(
+      /^(?:wtf|bruh|bro|dude|hey|yo|man)\b[\s,!?.]+(?=(?:what|how|who|score|run|last|top|target|partnership|did)\b)/,
+      "",
+    );
   const shortcuts: Record<string, string> = {
     "who is the top scorer": "top",
     "top scorer": "top",
@@ -365,12 +369,39 @@ export async function ask(
     });
     return candidates.length === 1 ? candidates[0][1] : refusal;
   }
+  // A reaction after a refusal needs clarification, even with no provider.
+  const previous = conversation.at(-1)?.answer;
+  const reaction =
+    /^(?:wtf+|what the (?:hell|heck|fuck)|huh|bruh|bro|dude|seriously|why|what|come on|what do you mean|i don.t (?:get it|understand)|kya yaar)(?:[ ,!?]+(?:man|bro|dude|yaar))?$/.test(
+      q,
+    ) || /^[?!]+$/.test(question.trim());
+  const help =
+    "I can check the score, compare batters or recap an over. What are you curious about?";
+  function respondToReaction() {
+    if (previous === refusal)
+      return "Sorry, I couldn’t answer that. Were you asking about a player, the last ball or something else?";
+    const latest = facts[current + "last"];
+    if (previous?.includes(latest))
+      return "Which part should I explain, the score or the play?";
+    return (
+      "Did you mean the last ball? " + latest + " Or was it something I said?"
+    );
+  }
+  if (reaction) return respondToReaction();
   const greeting =
-    /^(hi|hello|hey|wassup|sup|yo|what.s up|thanks|thank you|how are you|namaste|hola)\b/i.test(
+    /^(hi+|hello+|hey+|wass?up|sup|yo+|what.s up|thanks|thank you|how are you|namaste|hola)(?:[ ,]+(?:man|bro|dude|yaar|there))?$/.test(
+      q,
+    );
+  const smallTalk =
+    /^(how.s it going|nice|cool|awesome|ok|good morning|good evening|kya haal|kaise ho|great|tell me a joke|let.s chat|what can you do|who are you|i love cricket|can we chat|what do you think|i.m excited|good game)$/.test(
       q,
     );
   const answer = await model(
-    "You are Krikbuzz's friendly cricket companion. For casual greetings, thanks and small talk reply warmly in the user's language in one short sentence without numbers or factual claims. For all match questions and follow-ups return ONLY a JSON array of up to three exact keys from facts that fully answer the question. Prefer the current innings unless explicitly asked otherwise. Resolve pronouns from conversation but never rely on its stats. Use lastCompletedOver for last over. Only answer from recorded deliveries. Unknown players, future results, outside facts, ambiguous or unsupported requests must return [].",
+    "You are Krikbuzz's friendly cricket companion. " +
+      (greeting || smallTalk
+        ? "For small talk reply warmly in the user's language in one short sentence without numbers or factual claims. "
+        : "For pure small talk return only a JSON object with a social field set to greeting, thanks, help or reaction. Use reaction for confusion or frustration. Never use social for requests for facts. ") +
+      "For all match questions and follow-ups return ONLY a JSON array of up to three exact keys from facts that fully answer the question. Prefer the current innings unless explicitly asked otherwise. Resolve pronouns from conversation but never rely on its stats. Use lastCompletedOver for last over. Only answer from recorded deliveries. Unknown players, future results, outside facts, ambiguous or unsupported requests must return [].",
     {
       question,
       conversation,
@@ -391,13 +422,21 @@ export async function ask(
       keys.every((k) => typeof k === "string" && Object.hasOwn(facts, k))
     )
       return [...new Set(keys)].map((k) => facts[k]).join(" ");
-    if (!greeting) return refusal;
+    if (keys && typeof keys === "object" && "social" in keys) {
+      switch (keys.social) {
+        case "reaction":
+          return respondToReaction();
+        case "help":
+          return help;
+        case "thanks":
+          return "Anytime! Enjoy the match.";
+        case "greeting":
+          return "Hey! " + facts[current + "score"];
+      }
+    }
   } catch {
     if (
-      (greeting ||
-        /^(how.s it going|nice|cool|awesome|ok|good morning|good evening|kya haal|kaise ho|great|tell me a joke|let.s chat|what can you do|who are you|i love cricket|can we chat|what do you think|i.m excited|good game)\b/.test(
-          q,
-        )) &&
+      (greeting || smallTalk) &&
       answer &&
       answer.length <= 250 &&
       !/[\p{N}{}[\]]|\b(runs?|balls?|wickets?|overs?|won|lost|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/iu.test(
@@ -406,6 +445,9 @@ export async function ask(
     )
       return answer;
   }
+  if (/^(thanks|thank you)\b/.test(q) && greeting)
+    return "Anytime! Enjoy the match.";
+  if (smallTalk) return help;
   if (greeting)
     return "Hey! " + facts[current + "score"] + " What would you like to know?";
 

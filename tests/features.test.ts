@@ -31,6 +31,39 @@ test("offline fallback refuses unsupported match statistics", async () => {
     expect(await ask(q, balls)).toBe(refusal);
   expect(await ask("Who is the top scorer?", balls)).toContain("leads with");
 });
+test("reactions recover from a refusal even without Gemini", async () => {
+  const conversation = [{ question: "Who will win?", answer: refusal }];
+  const reply = await ask("wtf?", balls, conversation);
+  expect(reply).toContain("Were you asking");
+  conversation.push({ question: "wtf?", answer: reply });
+  expect(await ask("wtf man", balls, conversation)).toContain(
+    line(balls.at(-1)!),
+  );
+  expect(await ask("bro, what's the score?", balls)).toBe(
+    await ask("score", balls),
+  );
+  expect(await ask("wtf did Kohli score?", balls)).toBe(refusal);
+  expect(await ask("what can you do?", balls)).toContain("compare batters");
+});
+
+test("unfamiliar reactions can use a safe Gemini intent without echoing claims", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "test-key");
+  let content = '{"social":"reaction","answer":"Kohli scored 999"}';
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ choices: [{ message: { content } }] }),
+  );
+  try {
+    const reply = await ask("that left me completely puzzled", balls);
+    expect(reply).toContain(line(balls.at(-1)!));
+    expect(reply).not.toContain("999");
+    content = "Kohli won the trophy";
+    expect(await ask("hey, which player got the trophy?", balls)).toBe(refusal);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
+
 test("Gemini answers greetings and receives fresh match facts and previous turns", async () => {
   const conversation = [
     { question: "Who is batting?", answer: "Kavi Rao is batting." },
