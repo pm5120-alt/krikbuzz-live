@@ -1,32 +1,31 @@
 import { score, total, legal, type Ball } from "./cricket";
 const env = process.env;
 export const enabled = !!(env.GROQ_API_KEY || env.GEMINI_API_KEY);
-export async function model(system: string, input: unknown, ms = 1500) {
-  const signal = AbortSignal.timeout(ms);
+export async function model(system: string, input: unknown, ms = 5000) {
   for (const [key, url, model] of [
-    [
-      env.GROQ_API_KEY,
-      "https://api.groq.com/openai/v1/chat/completions",
-      env.GROQ_MODEL || "llama-3.1-8b-instant",
-    ],
     [
       env.GEMINI_API_KEY,
       "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-      env.GEMINI_MODEL || "gemini-2.5-flash",
+      env.GEMINI_MODEL || "gemini-helium",
+    ],
+    [
+      env.GROQ_API_KEY,
+      "https://api.groq.com/openai/v1/chat/completions",
+      env.GROQ_MODEL || "openai/gpt-oss-20b",
     ],
   ]) {
-    if (!key || signal.aborted) continue;
+    if (!key) continue;
     try {
       const res = await fetch(url!, {
         method: "POST",
-        signal,
+        signal: AbortSignal.timeout(ms),
         headers: {
           Authorization: "Bearer " + key,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           model,
-          temperature: 0,
+          ...(model === "gemini-helium" ? { reasoning_effort: "minimal" } : {}),
           messages: [
             {
               role: "system",
@@ -36,9 +35,14 @@ export async function model(system: string, input: unknown, ms = 1500) {
           ],
         }),
       });
-      if (res.ok)
-        return String((await res.json()).choices[0].message.content).trim();
-    } catch {}
+      if (res.ok) {
+        const content = (await res.json()).choices?.[0]?.message?.content;
+        if (typeof content === "string" && content.trim()) return content.trim();
+      }
+      console.warn("AI call failed:", model, res.status);
+    } catch (error) {
+      console.warn("AI call failed:", model, (error as Error).name);
+    }
   }
   return "";
 }

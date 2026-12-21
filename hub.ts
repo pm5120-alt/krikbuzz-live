@@ -2,13 +2,23 @@ import { WebSocketServer, WebSocket } from "ws";
 import { setTimeout as pause } from "node:timers/promises";
 import type { Server } from "node:http";
 import { query, lock } from "./db";
-import { script, line, total, score, upcoming, type Ball } from "./cricket";
+import {
+  script,
+  line,
+  grounded,
+  total,
+  score,
+  upcoming,
+  type Ball,
+} from "./cricket";
 import { model, enabled } from "./ai";
 const plan = script();
-const styles = new Map<number, number>();
+const lines = new Map<number, string>();
+const attempts = new Map<number, number>();
 export let history: Ball[] = [];
 let leader = false,
-  busy = false;
+  busy = false,
+  warming = false;
 export const latest = () => history.at(-1)!;
 export const next = () => upcoming(latest(), latest().cycle);
 export const board = (cycle = latest().cycle) =>
@@ -143,7 +153,7 @@ export async function tick() {
       seq,
       type: "ball",
       matchId: "demo",
-      commentary: line(d, styles.get(pos)),
+      commentary: lines.get(pos) ?? line(d),
       sentAt: Date.now(),
     };
     const runs =
@@ -190,46 +200,58 @@ where cycle=$2 and innings=$3 and over_no=$4 and points is null and $7::boolean`
   }
 }
 export async function warm() {
-  if (!enabled || !leader) return;
+  if (!enabled || !leader || warming) return;
+  warming = true;
+  try {
+    await warmCommentary();
+  } finally {
+    warming = false;
+  }
+}
+async function warmCommentary() {
+  // The demo repeats one script, so each position needs writing only once.
+  const from = latest().seq % plan.length;
   const batch = plan
-    .map((d, i) => ({ i, options: [0, 1, 2].map((s) => line(d, s)) }))
-    .filter((v) => !styles.has(v.i))
+    .map((_, n) => (from + n) % plan.length)
+    .filter((i) => !lines.has(i) && (attempts.get(i) ?? 0) < 2)
     .slice(0, 16);
   if (!batch.length) return;
   const answer = await model(
-    "Edit live cricket commentary. For each delivery choose the most natural of its three factual options. Vary phrasing. Return ONLY a JSON array of zero-based option indices in input order.",
-    batch,
-    8000,
+    "Write one short, lively line of cricket commentary for each delivery, using only its fields. Use the striker and bowler full names. Say SIX, FOUR, OUT, wide, no-ball, bye or leg bye when it applies. Never mention scores, totals, other players, shot types or field positions. Return ONLY a JSON array of strings in input order.",
+    batch.map((i) => plan[i]),
+    20000,
   );
-  let choices;
+  let written: unknown;
   try {
-    choices = JSON.parse(answer);
+    written = JSON.parse(answer.replace(/^```(json)?|```$/g, "").trim());
   } catch {
     return;
   }
-  if (!Array.isArray(choices) || choices.length !== batch.length) return;
-  for (const [j, { i }] of batch.entries()) {
-    const style = choices[j];
-    if (![0, 1, 2].includes(style)) continue;
-    await query("insert into styles values($1,$2) on conflict do nothing", [
+  if (!Array.isArray(written) || written.length !== batch.length) return;
+  for (const [j, i] of batch.entries()) {
+    attempts.set(i, (attempts.get(i) ?? 0) + 1);
+    const body = written[j];
+    if (!grounded(plan[i], body)) continue;
+    await query("insert into ai_lines values($1,$2) on conflict do nothing", [
       i,
-      style,
+      body,
     ]);
-    styles.set(i, style);
-    const b = history[i];
+    lines.set(i, body);
+    const b = history.find((ball) => (ball.seq - 1) % plan.length === i);
     if (b) {
-      b.commentary = line(b, style);
       await query("update balls set delivery=$1 where seq=$2", [
-        JSON.stringify(b),
+        JSON.stringify({ ...b, commentary: body }),
         b.seq,
       ]);
-      publish({ type: "commentary", seq: b.seq, commentary: b.commentary });
+      b.commentary = body;
+      publish({ type: "commentary", seq: b.seq, commentary: body });
     }
   }
 }
 export async function start() {
-  for (const row of await query("select * from styles"))
-    styles.set(row.position, row.style);
+  for (const row of await query("select * from ai_lines"))
+    if (plan[row.position] && grounded(plan[row.position], row.body))
+      lines.set(row.position, row.body);
   await restore();
   if (!history.length) await tick();
   setInterval(() => tick().catch(() => console.error("Delivery failed")), 2500);

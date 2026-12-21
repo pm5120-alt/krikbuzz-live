@@ -18,6 +18,6 @@ create table if not exists chat_messages(
  id serial primary key, match_id text default 'demo', user_id integer references users,
  body text not null, created_at timestamptz default now()
 );
-create table if not exists styles(position integer primary key, style integer not null);
+create table if not exists ai_lines(position integer primary key, body text not null);
 create index if not exists balls_cycle on balls(cycle,innings,over_no);
 create index if not exists balls_seq on balls(seq);

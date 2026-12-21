@@ -147,7 +147,7 @@ export function script(seed = 2026) {
   }
   return all;
 }
-export function line(d: Delivery, style = 0) {
+export function line(d: Delivery) {
   const result = d.wicket
     ? "OUT! " + d.wicket
     : d.runs === 6
@@ -162,11 +162,7 @@ export function line(d: Delivery, style = 0) {
   const detail = [result, d.extra, d.freeHit ? "free hit" : ""]
     .filter(Boolean)
     .join(" · ");
-  return [
-    d.bowler + " to " + d.striker + " — " + detail,
-    detail + " — " + d.striker + " facing " + d.bowler,
-    d.striker + " against " + d.bowler + ". " + detail,
-  ][style];
+  return d.bowler + " to " + d.striker + " — " + detail;
 }
 // Accept an AI line only if it claims nothing beyond this delivery's data.
 export function grounded(d: Delivery, text: unknown): text is string {
