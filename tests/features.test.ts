@@ -117,3 +117,35 @@ test("only verified match facts can reach the answer", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+test("follow-ups resolve the prior batter against a refreshed scorecard", async () => {
+  const question = "Who is the top scorer?";
+  const answer = await ask(question, balls);
+  const name = answer.split(" leads")[0];
+  const next = {
+    ...balls[0],
+    striker: name,
+    runs: 4,
+    extras: 0,
+    extra: "",
+    wicket: "",
+    seq: 9,
+  };
+  const reply = await ask(
+    "How many balls have they faced?",
+    [...balls, next],
+    [{ question, answer }],
+  );
+  expect(reply).toContain(name + " has ");
+  expect(reply).toContain(
+    "off " + (Number(answer.match(/off (\d+)/)?.[1]) + 1) + " balls",
+  );
+});
+
+test("named player queries use recorded data and reject missing players", async () => {
+  const player = balls[0].striker;
+  expect(await ask("How many runs did " + player + " score?", balls)).toContain(
+    player + " has ",
+  );
+  expect(await ask("How many runs did Kohli score?", balls)).toBe(refusal);
+});

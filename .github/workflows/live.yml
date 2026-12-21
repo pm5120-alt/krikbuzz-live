@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/live.yml", "tests/load.ts", "hub.ts", "schema.sql"]
+    paths: [".github/workflows/live.yml", "tests/load.ts", "hub.ts", "schema.sql", "ai.ts"]
 concurrency:
   group: krikbuzz-live-check
   cancel-in-progress: true

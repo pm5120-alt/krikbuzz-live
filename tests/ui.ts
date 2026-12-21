@@ -5,7 +5,9 @@ mkdirSync(".local", { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(
+    process.env.BASE_URL?.startsWith("https:") ? 60000 : 10000,
+  );
   page.on("pageerror", (e) => console.error(e.message));
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000");
   await page.locator(".live:not(.paused)").waitFor();

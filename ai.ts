@@ -3,6 +3,7 @@ const env = process.env;
 export const enabled = !!(
   env.GROQ_API_KEY?.trim() || env.GEMINI_API_KEY?.trim()
 );
+const retryAfter = new Map<string, number>();
 export async function model(
   system: string,
   input: unknown,
@@ -13,7 +14,8 @@ export async function model(
   const geminiUrl =
     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
   const primary = env.GEMINI_MODEL?.trim() || "gemini-helium";
-  const secondary = env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-4-hydrogen";
+  const secondary =
+    env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-3.5-flash-lite";
   const providers: [string | undefined, string, string][] = [
     [gemini, geminiUrl, primary],
   ];
@@ -25,7 +27,7 @@ export async function model(
     env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b",
   ]);
   for (const [key, url, model] of providers) {
-    if (!key) continue;
+    if (!key || (retryAfter.get(model) ?? 0) > Date.now()) continue;
     try {
       const res = await fetch(url!, {
         method: "POST",
@@ -55,6 +57,7 @@ export async function model(
         if (typeof content === "string" && content.trim())
           return content.trim();
       }
+      if (res.status === 429) retryAfter.set(model, Date.now() + 60000);
       console.warn("AI call failed:", model, res.status);
     } catch (error) {
       console.warn("AI call failed:", model, (error as Error).name);
@@ -238,6 +241,34 @@ export async function ask(
   };
   if (Object.hasOwn(shortcuts, q))
     return facts[current + shortcuts[q]] ?? refusal;
+  if (
+    /^(and )?(how many balls (has|have) (they|he|she|that player) faced|balls faced)$/.test(
+      q,
+    )
+  ) {
+    const previous = conversation.at(-1)?.answer ?? "";
+    const player = Object.entries(facts).find(
+      ([key, value]) =>
+        key.includes("_bat") &&
+        previous.startsWith(value.split(" has ")[0] + " "),
+    );
+    if (player) return player[1];
+  }
+  // Resolve explicit player questions even while the provider is unavailable.
+  const named = q.match(
+    /^(?:how many runs (?:did|has) |what did )([a-z]+(?: [a-z]+)?) (?:score|scored|make)$/,
+  );
+  if (named) {
+    const name = named[1];
+    const candidates = Object.entries(facts).filter(([key, text]) => {
+      const full = text.split(" has ")[0].toLowerCase();
+      return (
+        key.includes("_bat") &&
+        (full === name || full.split(" ").includes(name))
+      );
+    });
+    return candidates.length === 1 ? candidates[0][1] : refusal;
+  }
   const greeting =
     /^(hi|hello|hey|wassup|sup|yo|what.s up|thanks|thank you|how are you|namaste|hola)\b/i.test(
       q,
@@ -250,7 +281,7 @@ export async function ask(
       match: { currentInnings: last.innings, asOfSequence: last.seq, innings },
       facts,
     },
-    8500,
+    5500,
     true,
   );
   try {
@@ -268,7 +299,7 @@ export async function ask(
   } catch {
     if (
       (greeting ||
-        /^(how.s it going|nice|cool|awesome|ok|good morning|good evening|kya haal|kaise ho|great|tell me a joke|let.s chat)\b/.test(
+        /^(how.s it going|nice|cool|awesome|ok|good morning|good evening|kya haal|kaise ho|great|tell me a joke|let.s chat|what can you do|who are you|i love cricket|can we chat|what do you think|i.m excited|good game)\b/.test(
           q,
         )) &&
       answer &&
@@ -282,11 +313,6 @@ export async function ask(
   if (greeting)
     return "Hey! " + facts[current + "score"] + " What would you like to know?";
 
-  if (
-    /^(how many balls|and how many balls)/.test(q) &&
-    conversation.at(-1)?.answer === facts[current + "top"]
-  )
-    return facts[current + "bat0"];
   if (
     /^(who (is|has) |what.s |what is )?(the )?(current )?(top scor(er|ing)|most runs|highest scor(er|ing))$/.test(
       q,
